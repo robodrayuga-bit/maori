@@ -1,0 +1,232 @@
+// ゲーム本体（動き・当たり判定・描画）を担当します。
+// マップは js/stages.js、効果音は js/audio.js、見た目は css/style.css です。
+(function () {
+  "use strict";
+  const TILE = 48, W = 960, H = 576;
+  const STAGES = window.MAORI_STAGES;
+  const canvas = document.getElementById("game");
+  const ctx = canvas.getContext("2d");
+  const keys = {};
+  let blocks, coins, enemies, player, cameraX, levelWidth;
+  let stageIndex = 0, coinCount = 0, score = 0;
+  let stageStartScore = 0, stageStartCoins = 0;
+  let timeLeft, frame, gameOver, cleared, paused = false;
+
+  function resetStage(index, keepTotals) {
+    stageIndex = index;
+    if (!keepTotals) { score = 0; coinCount = 0; }
+    stageStartScore = score;
+    stageStartCoins = coinCount;
+    blocks = []; coins = []; enemies = [];
+    player = { x: 96, y: 300, w: 36, h: 44, vx: 0, vy: 0, ground: false, right: true };
+    cameraX = 0; timeLeft = 300 * 60; frame = 0;
+    gameOver = false; cleared = false; paused = false;
+    let maxCols = 0;
+    STAGES[stageIndex].map.forEach((line, row) => {
+      maxCols = Math.max(maxCols, line.length);
+      [...line].forEach((c, col) => {
+        const x = col * TILE, y = row * TILE;
+        if ("#B?PG".includes(c)) blocks.push({ x, y, type: c, bump: 0 });
+        else if (c === "o") coins.push({ x: x + 24, y: y + 24, taken: false });
+        else if (c === "E") enemies.push({ x: x + 4, y: y + 16, w: 40, h: 32, vx: -1.4, vy: 0, alive: true });
+        else if (c === "S") { player.x = x; player.y = y; }
+      });
+    });
+    levelWidth = maxCols * TILE;
+  }
+
+  function retryStage() {
+    score = stageStartScore;
+    coinCount = stageStartCoins;
+    resetStage(stageIndex, true);
+  }
+
+  const hit = (a, b) => a.x < b.x + TILE && a.x + a.w > b.x && a.y < b.y + TILE && a.y + a.h > b.y;
+
+  function update() {
+    if (gameOver || cleared || paused) return;
+    frame++;
+    if (--timeLeft <= 0) { gameOver = true; window.MaoriAudio.play("over"); }
+    const p = player;
+    const speed = keys.Shift ? 6.6 : 4.2;
+    p.vx = 0;
+    if (keys.ArrowLeft || keys.KeyA) { p.vx = -speed; p.right = false; }
+    if (keys.ArrowRight || keys.KeyD) { p.vx = speed; p.right = true; }
+    if ((keys.Space || keys.ArrowUp || keys.KeyW) && p.ground) {
+      p.vy = -13.2; p.ground = false; window.MaoriAudio.play("jump");
+    }
+    p.vy = Math.min(p.vy + 0.6, 15);
+
+    p.x += p.vx;
+    p.x = Math.max(cameraX, Math.min(p.x, levelWidth - p.w));
+    for (const b of blocks) {
+      if (b.type !== "G" && hit(p, b)) p.x = p.vx > 0 ? b.x - p.w : b.x + TILE;
+    }
+    p.y += p.vy;
+    p.ground = false;
+    for (const b of blocks) {
+      if (b.type === "G" || !hit(p, b)) continue;
+      if (p.vy > 0) { p.y = b.y - p.h; p.vy = 0; p.ground = true; }
+      else if (p.vy < 0) {
+        p.y = b.y + TILE; p.vy = 0;
+        if (b.type === "?") {
+          b.type = "U"; b.bump = -10; coinCount++; score += 200;
+          window.MaoriAudio.play("coin");
+        } else if (b.type === "B") {
+          b.bump = -6; score += 50; window.MaoriAudio.play("bump");
+        }
+      }
+    }
+    blocks.forEach(b => { if (b.bump < 0) b.bump++; });
+    coins.forEach(c => {
+      if (!c.taken && Math.abs(c.x - (p.x + 18)) < 30 && Math.abs(c.y - (p.y + 22)) < 34) {
+        c.taken = true; coinCount++; score += 100; window.MaoriAudio.play("coin");
+      }
+    });
+    if (blocks.some(b => b.type === "G" && hit(p, b))) {
+      cleared = true;
+      score += Math.max(0, Math.floor(timeLeft / 60)) * 10;
+      window.MaoriAudio.play("clear");
+    }
+    if (p.y > H + 80 && !gameOver) { gameOver = true; window.MaoriAudio.play("over"); }
+
+    for (const e of enemies) {
+      if (!e.alive || Math.abs(e.x - p.x) > W) continue;
+      e.vy = Math.min(e.vy + 0.6, 13);
+      e.x += e.vx;
+      for (const b of blocks) {
+        if (b.type !== "G" && hit(e, b)) { e.x = e.vx < 0 ? b.x + TILE : b.x - e.w; e.vx = -e.vx; }
+      }
+      e.y += e.vy;
+      for (const b of blocks) {
+        if (b.type !== "G" && e.vy > 0 && hit(e, b)) { e.y = b.y - e.h; e.vy = 0; }
+      }
+      if (p.x < e.x + e.w && p.x + p.w > e.x && p.y < e.y + e.h && p.y + p.h > e.y) {
+        if (p.vy > 0 && p.y + p.h - p.vy <= e.y + e.h * 0.6) {
+          e.alive = false; p.vy = -8.5; score += 200; window.MaoriAudio.play("stomp");
+        } else if (!gameOver) {
+          gameOver = true; window.MaoriAudio.play("over");
+        }
+      }
+      if (e.y > H + 80) e.alive = false;
+    }
+    cameraX = Math.min(Math.max(cameraX, p.x - W * 0.38), Math.max(0, levelWidth - W));
+  }
+
+  function draw() {
+    const stage = STAGES[stageIndex];
+    const cam = Math.round(cameraX);
+    const sky = ctx.createLinearGradient(0, 0, 0, H);
+    sky.addColorStop(0, stage.skyTop); sky.addColorStop(1, stage.skyBottom);
+    ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = stage.sun; ctx.beginPath(); ctx.arc(W - 94, 78, 36, 0, 7); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,.9)";
+    for (let i = 0; i < 10; i++) {
+      let x = (i * 340 - cam * 0.35) % (W + 260); if (x < -260) x += W + 260;
+      const y = 48 + (i % 3) * 42;
+      ctx.beginPath(); ctx.ellipse(x + 48, y + 17, 52, 19, 0, 0, 7); ctx.fill();
+    }
+    ctx.fillStyle = stage.hill;
+    for (let i = 0; i < 8; i++) {
+      let x = (i * 430 - cam * 0.55) % (W + 420); if (x < -420) x += W + 420;
+      ctx.beginPath(); ctx.ellipse(x + 180, H - 60, 190, 120, 0, Math.PI, 7); ctx.fill();
+    }
+    for (const b of blocks) {
+      const x = b.x - cam, y = b.y + b.bump;
+      if (x + TILE < 0 || x > W) continue;
+      if (b.type === "#") {
+        ctx.fillStyle = "#a65c2c"; ctx.fillRect(x, y, TILE, TILE);
+        ctx.fillStyle = "#4cbe48"; ctx.fillRect(x, y, TILE, 14);
+      } else if (b.type === "B") {
+        ctx.fillStyle = "#c45428"; ctx.fillRect(x, y, TILE, TILE);
+        ctx.strokeStyle = "#782c14"; ctx.strokeRect(x + .5, y + .5, TILE - 1, TILE - 1);
+        ctx.beginPath(); ctx.moveTo(x, y + 16); ctx.lineTo(x + TILE, y + 16);
+        ctx.moveTo(x, y + 32); ctx.lineTo(x + TILE, y + 32); ctx.stroke();
+      } else if (b.type === "?" || b.type === "U") {
+        ctx.fillStyle = b.type === "U" ? "#966c48" : "#f8b820";
+        ctx.fillRect(x + 2, y + 2, TILE - 4, TILE - 4);
+        if (b.type === "?") {
+          ctx.fillStyle = "#fff"; ctx.font = "bold 30px sans-serif";
+          ctx.textAlign = "center"; ctx.fillText("?", x + 24, y + 35);
+        }
+      } else if (b.type === "P") {
+        ctx.fillStyle = "#2ca840"; ctx.fillRect(x + 4, y, TILE - 8, TILE);
+        ctx.fillStyle = "#70dc80"; ctx.fillRect(x + 11, y + 3, 7, TILE - 6);
+      } else if (b.type === "G") {
+        ctx.fillStyle = "#464650"; ctx.fillRect(x + 21, y, 6, TILE);
+        ctx.fillStyle = "#24be5a"; ctx.beginPath();
+        ctx.moveTo(x + 27, y + 4); ctx.lineTo(x + 45, y + 16); ctx.lineTo(x + 27, y + 28); ctx.fill();
+      }
+    }
+    for (const c of coins) {
+      if (c.taken) continue;
+      const w = 18 + 8 * Math.abs(Math.sin(frame * 0.08));
+      ctx.fillStyle = "#ffcd28"; ctx.beginPath();
+      ctx.ellipse(c.x - cam, c.y, w / 2, 14, 0, 0, 7); ctx.fill();
+      ctx.strokeStyle = "#be820a"; ctx.stroke();
+    }
+    for (const e of enemies) {
+      if (!e.alive) continue;
+      const x = e.x - cam, y = e.y;
+      ctx.fillStyle = "#7e54c4"; ctx.beginPath();
+      ctx.ellipse(x + 20, y + 18, 20, 14, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = "#fff";
+      ctx.beginPath(); ctx.ellipse(x + 13, y + 16, 5, 6, 0, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(x + 27, y + 16, 5, 6, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = "#000";
+      ctx.beginPath(); ctx.arc(x + 13, y + 17, 2, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.arc(x + 27, y + 17, 2, 0, 7); ctx.fill();
+    }
+    const p = player, x = p.x - cam, y = p.y;
+    ctx.fillStyle = "#2846aa"; ctx.fillRect(x + 6, y + 32, 10, 10); ctx.fillRect(x + 20, y + 32, 10, 10);
+    ctx.fillStyle = "#5a3018"; ctx.fillRect(x + 4, y + 41, 13, 5); ctx.fillRect(x + 19, y + 41, 13, 5);
+    ctx.fillStyle = "#14a096"; ctx.fillRect(x + 5, y + 18, 26, 18);
+    ctx.fillStyle = "#ffcd9c"; ctx.beginPath(); ctx.arc(x + 18, y + 15, 12, 0, 7); ctx.fill();
+    ctx.fillStyle = "#000"; ctx.beginPath(); ctx.arc(x + (p.right ? 23 : 13), y + 15, 2, 0, 7); ctx.fill();
+    ctx.fillStyle = "#14a096"; ctx.beginPath(); ctx.arc(x + 18, y + 9, 14, Math.PI, 7); ctx.fill();
+    ctx.fillRect(x + (p.right ? 18 : 2), y + 7, 17, 5);
+    ctx.fillStyle = "#fff"; ctx.font = "bold 11px sans-serif"; ctx.textAlign = "center";
+    ctx.fillText("M", x + 18, y + 8);
+
+    ctx.fillStyle = "rgba(0,0,0,.35)"; ctx.fillRect(14, 12, 560, 58);
+    ctx.fillStyle = "#fff"; ctx.textAlign = "left";
+    ctx.font = "bold 20px sans-serif"; ctx.fillText("MAORI  " + stage.name, 28, 38);
+    ctx.font = "17px sans-serif";
+    ctx.fillText("Score " + score + "   Coins " + coinCount +
+      "   Time " + Math.max(0, Math.floor(timeLeft / 60)) +
+      (window.MaoriAudio.isMuted() ? "   Sound OFF" : ""), 28, 62);
+
+    if (paused && !gameOver && !cleared) {
+      ctx.fillStyle = "rgba(0,0,0,.45)"; ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = "#fff"; ctx.font = "bold 44px sans-serif"; ctx.textAlign = "center";
+      ctx.fillText("PAUSE", W / 2, H / 2);
+    }
+    if (gameOver || cleared) {
+      const last = stageIndex >= STAGES.length - 1;
+      ctx.fillStyle = "rgba(0,0,0,.6)"; ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = cleared ? "#ffdc50" : "#ff6464";
+      ctx.font = "bold 52px sans-serif"; ctx.textAlign = "center";
+      ctx.fillText(cleared ? (last ? "ALL CLEAR!" : "STAGE CLEAR!") : "GAME OVER", W / 2, H / 2 - 16);
+      ctx.fillStyle = "#fff"; ctx.font = "22px sans-serif";
+      ctx.fillText("Score: " + score + (cleared && !last
+        ? "    Press Enter for next stage"
+        : "    Press R to retry"), W / 2, H / 2 + 34);
+    }
+  }
+
+  addEventListener("keydown", e => {
+    keys[e.code] = true;
+    window.MaoriAudio.unlock();
+    if (["ArrowLeft", "ArrowRight", "ArrowUp", "Space"].includes(e.code)) e.preventDefault();
+    if (e.code === "KeyR") retryStage();
+    if (e.code === "KeyP") paused = !paused;
+    if (e.code === "KeyM") window.MaoriAudio.toggleMute();
+    if (e.code === "Enter" && cleared && stageIndex < STAGES.length - 1) {
+      resetStage(stageIndex + 1, true);
+    }
+  });
+  addEventListener("keyup", e => { keys[e.code] = false; });
+
+  resetStage(0, false);
+  (function loop() { update(); draw(); requestAnimationFrame(loop); })();
+})();
