@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <title>Maori ステージエディタ（管理者用）</title>
-<link rel="stylesheet" href="css/style.css">
-<link rel="stylesheet" href="css/editor.css">
+<link rel="stylesheet" href="css/style.css?v=20261223-3">
+<link rel="stylesheet" href="css/editor.css?v=20261223-3">
 </head>
 <body>
 <main class="editor">
@@ -85,6 +85,7 @@
       <input id="tokenInput" type="password" size="32" autocomplete="off" placeholder="github_pat_...">
     </label>
     <button id="publishBtn">このステージを全員に公開</button>
+    <button id="tokenCheckBtn">トークンを確認</button>
   </div>
   <p class="note">共有ステージを選んで削除すると、公開と同時に全員のゲームから消えます。公開後、リンク先に反映されるまで1分ほどかかることがあります。</p>
 
@@ -96,7 +97,7 @@
   </div>
   <textarea id="jsonBox" rows="6" placeholder="書き出したJSONがここに出ます。読み込むときはJSONを貼って「読み込む」を押してください。"></textarea>
 </main>
-<script src="js/stages.js"></script>
-<script src="js/editor.js"></script>
+<script src="js/stages.js?v=20261223-3"></script>
+<script src="js/editor.js?v=20261223-3"></script>
 </body>
 </html>

@@ -192,7 +192,8 @@
 
   // --- GitHub へ公開（stages.json を更新） ---
   function getToken() {
-    var token = $("tokenInput").value.trim();
+    // 貼り付けで混ざった空白・改行を取り除く
+    var token = $("tokenInput").value.replace(/\s+/g, "");
     if (token) localStorage.setItem(TOKEN_KEY, token);
     return token;
   }
@@ -212,7 +213,13 @@
     return fetch(api + "?ref=main", { headers: headers })
       .then(function (r) {
         if (r.status === 404) return { sha: null };
-        if (!r.ok) throw new Error("GitHubの確認に失敗しました（" + r.status + "）。トークンの権限を確認してください。");
+        if (!r.ok) {
+          return r.json().catch(function () { return {}; }).then(function (body) {
+            throw new Error("GitHubの確認に失敗しました（" + r.status +
+              (body.message ? ": " + body.message : "") +
+              "）。トークンが正しいか、期限が切れていないか確認してください。");
+          });
+        }
         return r.json();
       })
       .then(function (info) {
@@ -229,7 +236,13 @@
         });
       })
       .then(function (r) {
-        if (!r.ok) throw new Error("公開に失敗しました（" + r.status + "）。トークンが maori リポジトリの Contents 書き込み権限を持っているか確認してください。");
+        if (!r.ok) {
+          return r.json().catch(function () { return {}; }).then(function (body) {
+            throw new Error("公開に失敗しました（" + r.status +
+              (body.message ? ": " + body.message : "") +
+              "）。トークンの対象リポジトリが robodrayuga-bit/maori で、Contents が Read and write になっているか確認してください。");
+          });
+        }
         return true;
       })
       .catch(function (e) {
@@ -346,6 +359,36 @@
   });
   $("deleteBtn").addEventListener("click", deleteCurrent);
   $("publishBtn").addEventListener("click", publishCurrent);
+  $("tokenCheckBtn").addEventListener("click", function () {
+    var token = getToken();
+    if (!token) { setStatus("トークンが入力されていません。"); return; }
+    if (token.indexOf("github_pat_") !== 0 && token.indexOf("ghp_") !== 0) {
+      setStatus("トークンの形が違います。github_pat_ で始まる文字列を貼ってください。");
+      return;
+    }
+    setStatus("トークンを確認中です…");
+    fetch("https://api.github.com/repos/" + REPO, {
+      headers: {
+        "Authorization": "Bearer " + token,
+        "Accept": "application/vnd.github+json"
+      }
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (body) {
+        if (!r.ok) {
+          setStatus("トークン確認に失敗しました（" + r.status +
+            (body.message ? ": " + body.message : "") + "）。作り直してみてください。");
+          return;
+        }
+        if (body.permissions && body.permissions.push) {
+          setStatus("トークンは使えます。maori リポジトリへの書き込み権限があります。");
+        } else {
+          setStatus("トークンは読めますが、書き込み権限がありません。対象リポジトリと Contents の Read and write を確認してください。");
+        }
+      });
+    }).catch(function () {
+      setStatus("GitHubに接続できませんでした。ネット接続を確認してください。");
+    });
+  });
   $("exportBtn").addEventListener("click", function () {
     var problem = validate();
     if (problem) { setStatus(problem); return; }
