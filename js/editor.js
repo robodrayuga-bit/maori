@@ -25,7 +25,7 @@
   var SPRITE_SRC = {
     "#": "assets/ground.svg", "B": "assets/brick.svg", "?": "assets/star-block.svg",
     "P": "assets/pipe.svg", "o": "assets/coin.svg", "E": "assets/enemy.svg",
-    "G": "assets/flag.svg", "S": "assets/player.svg"
+    "G": "assets/flag.svg", "S": "assets/player.svg", "background": "assets/background.svg"
   };
   var sprites = {};
   Object.keys(SPRITE_SRC).forEach(function (ch) {
@@ -118,6 +118,14 @@
     if (!current) return;
     ctx.fillStyle = current.skyBottom;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
+    var bg = sprites.background;
+    if (bg && bg.complete && bg.naturalWidth > 0) {
+      for (var bx = -(scrollCol * TILE % 192); bx < canvas.width; bx += 192) {
+        for (var by = 0; by < canvas.height; by += 192) {
+          ctx.drawImage(bg, bx, by, 192, 192);
+        }
+      }
+    }
     for (var r = 0; r < ROWS; r++) {
       for (var c = 0; c < VIEW_COLS; c++) {
         var ch = current.map[r][scrollCol + c];
@@ -265,7 +273,6 @@
         return ok;
       });
   }
-  // ドット絵エディタ（下のモジュール）から公開機能を使うための入口
   window.MaoriEditorPublish = { publishFile: publishFile, setStatus: setStatus };
 
   function publishCurrent() {
@@ -473,272 +480,3 @@
   }
 })();
 
-// ドット絵エディタ: キャラやブロックの画像を自分たちで描いて差し替えます。
-// 保存先はブラウザ（下書き）と sprites.json（全員に公開）の2つです。
-(function () {
-  "use strict";
-  var SPRITE_KEY = "maori-custom-sprites-v1";
-  var DEFS = {
-    "player": { label: "主人公", cols: 24, rows: 24, src: "assets/player.svg" },
-    "enemy": { label: "敵", cols: 24, rows: 24, src: "assets/enemy.svg" },
-    "#": { label: "地面", cols: 24, rows: 24, src: "assets/ground.svg" },
-    "B": { label: "レンガ", cols: 24, rows: 24, src: "assets/brick.svg" },
-    "?": { label: "星ブロック", cols: 24, rows: 24, src: "assets/star-block.svg" },
-    "U": { label: "使用済みブロック", cols: 24, rows: 24, src: "assets/used-block.svg" },
-    "P": { label: "土管", cols: 24, rows: 24, src: "assets/pipe.svg" },
-    "o": { label: "コイン", cols: 24, rows: 24, src: "assets/coin.svg" },
-    "G": { label: "旗", cols: 24, rows: 24, src: "assets/flag.svg" }
-  };
-  var PALETTE = ["#000000", "#ffffff", "#e63b2e", "#ff7a28", "#ffcd28", "#58be60",
-    "#14a096", "#2c7be5", "#2846aa", "#7e54c4", "#ff8fb5", "#a65c2c",
-    "#5a3018", "#ffcd9c", "#8a8f98", "#17365d"];
-  function $(id) { return document.getElementById(id); }
-  var canvas = $("spriteCanvas"), ctx = canvas.getContext("2d");
-  var currentKey = "player", grid = [], tool = "pen", color = "#14a096", painting = false;
-  var sharedSprites = {};   // sprites.json の内容（全員共通）
-  var localSprites = loadLocal();
-
-  function loadLocal() {
-    try {
-      var data = JSON.parse(localStorage.getItem(SPRITE_KEY) || "{}");
-      return data && typeof data === "object" ? data : {};
-    } catch (e) { return {}; }
-  }
-  function setStatus(msg) { $("spriteStatus").textContent = msg; }
-  function def() { return DEFS[currentKey]; }
-  function blankGrid() {
-    var g = [];
-    for (var r = 0; r < def().rows; r++) {
-      var line = [];
-      for (var c = 0; c < def().cols; c++) line.push(null);
-      g.push(line);
-    }
-    return g;
-  }
-  function cellSize() {
-    return Math.floor(Math.min(432 / def().cols, 528 / def().rows));
-  }
-  function draw() {
-    var size = cellSize();
-    canvas.width = size * def().cols;
-    canvas.height = size * def().rows;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    for (var r = 0; r < def().rows; r++) {
-      for (var c = 0; c < def().cols; c++) {
-        if (grid[r][c]) {
-          ctx.fillStyle = grid[r][c];
-          ctx.fillRect(c * size, r * size, size, size);
-        }
-        ctx.strokeStyle = "rgba(23,54,93,.18)";
-        ctx.strokeRect(c * size + .5, r * size + .5, size - 1, size - 1);
-      }
-    }
-  }
-  function toHex(v) {
-    var s = Math.max(0, Math.min(255, v)).toString(16);
-    return s.length === 1 ? "0" + s : s;
-  }
-  // 画像（元のSVGや取り込んだ写真）をドット絵グリッドに変換する
-  function imageToGrid(img) {
-    var off = document.createElement("canvas");
-    off.width = def().cols;
-    off.height = def().rows;
-    var octx = off.getContext("2d");
-    octx.drawImage(img, 0, 0, def().cols, def().rows);
-    var data;
-    try {
-      data = octx.getImageData(0, 0, def().cols, def().rows).data;
-    } catch (e) {
-      grid = blankGrid();
-      draw();
-      return;
-    }
-    grid = blankGrid();
-    for (var r = 0; r < def().rows; r++) {
-      for (var c = 0; c < def().cols; c++) {
-        var i = (r * def().cols + c) * 4;
-        if (data[i + 3] > 40) {
-          grid[r][c] = "#" + toHex(data[i]) + toHex(data[i + 1]) + toHex(data[i + 2]);
-        }
-      }
-    }
-    draw();
-  }
-  function loadSprite(key) {
-    currentKey = key;
-    grid = blankGrid();
-    draw();
-    var candidates = [];
-    if (localSprites[key]) candidates.push(localSprites[key]);
-    if (sharedSprites[key]) candidates.push(sharedSprites[key]);
-    candidates.push(DEFS[key].src.replace(/\.svg$/, ".png"));
-    candidates.push(DEFS[key].src.replace(/\.svg$/, ".jpg"));
-    candidates.push(DEFS[key].src);
-    var tryNext = function (index) {
-      if (index >= candidates.length) return;
-      var img = new Image();
-      img.onload = function () { if (currentKey === key) imageToGrid(img); };
-      img.onerror = function () { tryNext(index + 1); };
-      img.src = candidates[index];
-    };
-    tryNext(0);
-  }
-  function gridToDataUrl() {
-    var scale = 4;
-    var off = document.createElement("canvas");
-    off.width = def().cols * scale;
-    off.height = def().rows * scale;
-    var octx = off.getContext("2d");
-    for (var r = 0; r < def().rows; r++) {
-      for (var c = 0; c < def().cols; c++) {
-        if (grid[r][c]) {
-          octx.fillStyle = grid[r][c];
-          octx.fillRect(c * scale, r * scale, scale, scale);
-        }
-      }
-    }
-    return off.toDataURL("image/png");
-  }
-  function saveLocal() {
-    localSprites[currentKey] = gridToDataUrl();
-    try {
-      localStorage.setItem(SPRITE_KEY, JSON.stringify(localSprites));
-      setStatus(def().label + "の画像を保存しました。ゲームを開き直すと反映されます。");
-      return true;
-    } catch (e) {
-      setStatus("保存できませんでした。ブラウザの保存容量を確認してください。");
-      return false;
-    }
-  }
-  function floodFill(startC, startR, value) {
-    var target = grid[startR][startC];
-    if (target === value) return;
-    var stack = [[startC, startR]];
-    while (stack.length) {
-      var pos = stack.pop(), c = pos[0], r = pos[1];
-      if (c < 0 || r < 0 || c >= def().cols || r >= def().rows) continue;
-      if (grid[r][c] !== target) continue;
-      grid[r][c] = value;
-      stack.push([c + 1, r], [c - 1, r], [c, r + 1], [c, r - 1]);
-    }
-  }
-  function paintAt(event) {
-    var rect = canvas.getBoundingClientRect();
-    var size = cellSize();
-    var col = Math.floor((event.clientX - rect.left) * canvas.width / rect.width / size);
-    var row = Math.floor((event.clientY - rect.top) * canvas.height / rect.height / size);
-    if (col < 0 || row < 0 || col >= def().cols || row >= def().rows) return;
-    var value = tool === "eraser" || event.button === 2 ? null : color;
-    if (tool === "fill") floodFill(col, row, value);
-    else grid[row][col] = value;
-    draw();
-  }
-
-  // 色パレット
-  var palette = $("spritePalette");
-  PALETTE.forEach(function (hex) {
-    var btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "swatch" + (hex === color ? " active" : "");
-    btn.style.background = hex;
-    btn.title = hex;
-    btn.addEventListener("click", function () {
-      color = hex;
-      $("spriteColor").value = hex;
-      palette.querySelectorAll(".swatch").forEach(function (b) { b.classList.remove("active"); });
-      btn.classList.add("active");
-      if (tool === "eraser") setTool("pen");
-    });
-    palette.appendChild(btn);
-  });
-  $("spriteColor").addEventListener("input", function () {
-    color = $("spriteColor").value;
-    if (tool === "eraser") setTool("pen");
-  });
-
-  function setTool(next) {
-    tool = next;
-    $("spritePenBtn").classList.toggle("active", next === "pen");
-    $("spriteEraserBtn").classList.toggle("active", next === "eraser");
-    $("spriteFillBtn").classList.toggle("active", next === "fill");
-  }
-  $("spritePenBtn").addEventListener("click", function () { setTool("pen"); });
-  $("spriteEraserBtn").addEventListener("click", function () { setTool("eraser"); });
-  $("spriteFillBtn").addEventListener("click", function () { setTool("fill"); });
-
-  canvas.addEventListener("pointerdown", function (e) {
-    painting = true;
-    canvas.setPointerCapture(e.pointerId);
-    paintAt(e);
-  });
-  canvas.addEventListener("pointermove", function (e) { if (painting && tool !== "fill") paintAt(e); });
-  canvas.addEventListener("pointerup", function () { painting = false; });
-  canvas.addEventListener("contextmenu", function (e) { e.preventDefault(); });
-
-  $("spriteSelect").addEventListener("change", function () {
-    loadSprite($("spriteSelect").value);
-    setStatus("");
-  });
-  $("spriteSaveBtn").addEventListener("click", saveLocal);
-  $("spriteClearBtn").addEventListener("click", function () {
-    grid = blankGrid();
-    draw();
-  });
-  $("spriteResetBtn").addEventListener("click", function () {
-    delete localSprites[currentKey];
-    try { localStorage.setItem(SPRITE_KEY, JSON.stringify(localSprites)); } catch (e) {}
-    var img = new Image();
-    img.onload = function () { imageToGrid(img); };
-    img.src = sharedSprites[currentKey] || def().src;
-    setStatus(def().label + "を元の画像に戻しました（保存済みの下書きも消しました）。");
-  });
-  $("spritePublishBtn").addEventListener("click", function () {
-    if (!saveLocal()) return;
-    var next = Object.assign({}, sharedSprites, localSprites);
-    window.MaoriEditorPublish.publishFile(
-      "sprites.json",
-      JSON.stringify(next, null, 2) + "\n",
-      "Update Maori sprites from editor"
-    ).then(function (ok) {
-      if (!ok) {
-        setStatus("公開できませんでした。上の公開欄のメッセージを確認してください。");
-        return;
-      }
-      sharedSprites = next;
-      setStatus("画像を全員に公開しました。リンク先に反映されるまで1分ほどかかることがあります。");
-    });
-  });
-  $("shareSpriteBtn").addEventListener("click", function () {
-    if (!saveLocal()) return;
-    var data = Object.assign({}, sharedSprites, localSprites);
-    window.MaoriShareLink.copy("#sprites=" + window.MaoriShareLink.encode(data), "画像");
-  });
-  $("spriteFile").addEventListener("change", function () {
-    var file = $("spriteFile").files && $("spriteFile").files[0];
-    if (!file) return;
-    var reader = new FileReader();
-    reader.onload = function () {
-      var img = new Image();
-      img.onload = function () {
-        imageToGrid(img);
-        setStatus("画像を取り込んでドット絵化しました。直したら「この画像を保存」を押してください。");
-      };
-      img.src = reader.result;
-    };
-    reader.readAsDataURL(file);
-  });
-
-  loadSprite("player");
-  // 全員共通の画像（sprites.json）があれば読み込む
-  if (window.fetch) {
-    fetch("sprites.json", { cache: "no-store" })
-      .then(function (r) { return r.ok ? r.json() : Promise.reject(new Error("no sprites.json")); })
-      .then(function (data) {
-        if (data && typeof data === "object") {
-          sharedSprites = data;
-          if (!localSprites[currentKey]) loadSprite(currentKey);
-        }
-      })
-      .catch(function () { /* 元の画像で続行 */ });
-  }
-})();

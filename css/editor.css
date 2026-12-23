@@ -70,22 +70,3 @@ textarea {
 a {
   color: #ffdf6b;
 }
-
-#spriteCanvas {
-  background:
-    repeating-conic-gradient(#cfd8e6 0% 25%, #ffffff 0% 50%) 0 0 / 24px 24px;
-  cursor: crosshair;
-  touch-action: none;
-  max-width: 96vw;
-  height: auto;
-}
-button.swatch {
-  width: 34px;
-  height: 34px;
-  padding: 0;
-  border: 2px solid rgba(255,255,255,.7);
-}
-button.swatch.active {
-  border-color: #ffcd28;
-  outline: 2px solid #17365d;
-}

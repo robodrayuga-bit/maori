@@ -15,8 +15,8 @@
     }
   } catch (e) { /* 保存データが壊れていても公式ステージで遊べるようにする */ }
   let STAGES = window.MAORI_STAGES.concat(localStages);
-  // 共有リンク（#stage=... / #sprites=...）で送られてきたステージと画像
-  const sharedFromLink = { stage: null, sprites: null };
+  // 共有リンク（#stage=...）で送られてきたステージ
+  const sharedFromLink = { stage: null };
   try {
     const hash = location.hash || "";
     const decodeShare = text => JSON.parse(decodeURIComponent(escape(
@@ -26,8 +26,6 @@
       const stage = decodeShare(stageMatch[1]);
       if (stage && Array.isArray(stage.map)) sharedFromLink.stage = stage;
     }
-    const spriteMatch = /#sprites=([A-Za-z0-9_-]+)/.exec(hash);
-    if (spriteMatch) sharedFromLink.sprites = decodeShare(spriteMatch[1]);
   } catch (e) { /* 壊れた共有リンクは無視する */ }
   if (sharedFromLink.stage) STAGES.push(sharedFromLink.stage);
   // オリジナル画像（assets/ フォルダ）。読み込めない場合は図形描画に切り替わります。
@@ -35,7 +33,8 @@
   [["player", "assets/player.svg"], ["enemy", "assets/enemy.svg"],
    ["#", "assets/ground.svg"], ["B", "assets/brick.svg"],
    ["?", "assets/star-block.svg"], ["U", "assets/used-block.svg"],
-   ["P", "assets/pipe.svg"], ["o", "assets/coin.svg"], ["G", "assets/flag.svg"]
+   ["P", "assets/pipe.svg"], ["o", "assets/coin.svg"], ["G", "assets/flag.svg"],
+   ["background", "assets/background.svg"]
   ].forEach(([name, src]) => {
     const img = new Image();
     img.src = src;
@@ -47,7 +46,7 @@
       if (index >= uploaded.length) return;
       const candidate = new Image();
       candidate.onload = () => {
-        if (!SPRITES.overridden || !SPRITES.overridden[name]) SPRITES[name] = candidate;
+        SPRITES[name] = candidate;
       };
       candidate.onerror = () => tryUploaded(index + 1);
       candidate.src = uploaded[index];
@@ -58,37 +57,6 @@
     const img = SPRITES[name];
     return img && img.complete && img.naturalWidth > 0;
   };
-  // ドット絵エディタで描いた画像に差し替える。
-  // 優先順位: このブラウザの下書き > 全員共通（sprites.json）> 元の画像
-  const applySprites = map => {
-    if (!map || typeof map !== "object") return;
-    Object.keys(map).forEach(name => {
-      if (SPRITES[name] && typeof map[name] === "string" &&
-          map[name].indexOf("data:image/") === 0) {
-        const img = new Image();
-        img.src = map[name];
-        SPRITES[name] = img;
-        SPRITES.overridden = SPRITES.overridden || {};
-        SPRITES.overridden[name] = true;
-      }
-    });
-  };
-  let localSprites = {};
-  try {
-    localSprites = JSON.parse(localStorage.getItem("maori-custom-sprites-v1") || "{}");
-  } catch (e) { localSprites = {}; }
-  applySprites(localSprites);
-  applySprites(sharedFromLink.sprites);
-  if (window.fetch) {
-    fetch("sprites.json", { cache: "no-store" })
-      .then(r => (r.ok ? r.json() : Promise.reject(new Error("no sprites.json"))))
-      .then(shared => {
-        applySprites(shared);
-        applySprites(localSprites);
-        applySprites(sharedFromLink.sprites);
-      })
-      .catch(() => { /* 元の画像で続行 */ });
-  }
   const canvas = document.getElementById("game");
   const ctx = canvas.getContext("2d");
   ctx.imageSmoothingEnabled = false;
@@ -167,6 +135,86 @@
 
     p.x += p.vx;
     p.x = Math.max(cameraX, Math.min(p.x, levelWidth - p.w));
+    for (const b of blocks) {
+      if (b.type !== "G" && hit(p, b)) p.x = p.vx > 0 ? b.x - p.w : b.x + TILE;
+    }
+    p.y += p.vy;
+    p.ground = false;
+    for (const b of blocks) {
+      if (b.type === "G" || !hit(p, b)) continue;
+      if (p.vy > 0) { p.y = b.y - p.h; p.vy = 0; p.ground = true; }
+      else if (p.vy < 0) {
+        p.y = b.y + TILE; p.vy = 0;
+        if (b.type === "?") {
+          b.type = "U"; b.bump = -10; coinCount++; score += 200;
+          window.MaoriAudio.play("coin");
+        } else if (b.type === "B") {
+          b.bump = -6; score += 50; window.MaoriAudio.play("bump");
+        }
+      }
+    }
+    blocks.forEach(b => { if (b.bump < 0) b.bump++; });
+    coins.forEach(c => {
+      if (!c.taken && Math.abs(c.x - (p.x + 18)) < 30 && Math.abs(c.y - (p.y + 22)) < 34) {
+        c.taken = true; coinCount++; score += 100; window.MaoriAudio.play("coin");
+      }
+    });
+    if (blocks.some(b => b.type === "G" && hit(p, b))) {
+      cleared = true;
+      score += Math.max(0, Math.floor(timeLeft / 60)) * 10;
+      window.MaoriAudio.play("clear");
+    }
+    if (p.y > H + 80 && !gameOver) {
+      lives--;
+      window.MaoriAudio.play("over");
+      if (lives <= 0) gameOver = true;
+      else {
+        // 落ちたらスタート地点に戻る（集めたコインとスコアはそのまま）
+        p.x = startX; p.y = startY; p.vx = 0; p.vy = 0;
+        cameraX = 0; invincible = 90;
+      }
+    }
+
+    for (const e of enemies) {
+      if (!e.alive || Math.abs(e.x - p.x) > W) continue;
+      e.vy = Math.min(e.vy + 0.45, 11);
+      e.x += e.vx;
+      for (const b of blocks) {
+        if (b.type !== "G" && hit(e, b)) { e.x = e.vx < 0 ? b.x + TILE : b.x - e.w; e.vx = -e.vx; }
+      }
+      e.y += e.vy;
+      for (const b of blocks) {
+        if (b.type !== "G" && e.vy > 0 && hit(e, b)) { e.y = b.y - e.h; e.vy = 0; }
+      }
+      if (p.x < e.x + e.w && p.x + p.w > e.x && p.y < e.y + e.h && p.y + p.h > e.y) {
+        if (p.vy > 0 && p.y + p.h - p.vy <= e.y + e.h * 0.6) {
+          e.alive = false; p.vy = -8.5; score += 200; window.MaoriAudio.play("stomp");
+        } else {
+          hurt(true);
+        }
+      }
+      if (e.y > H + 80) e.alive = false;
+    }
+    cameraX = Math.min(Math.max(cameraX, p.x - W * 0.38), Math.max(0, levelWidth - W));
+  }
+
+  function draw() {
+    const stage = STAGES[stageIndex];
+    const cam = Math.round(cameraX);
+    // 背景はドット絵タイルの繰り返し。assets/background.png を置くと差し替わります。
+    if (spriteReady("background")) {
+      const tile = 192;
+      const offset = -Math.floor(cam * 0.3) % tile;
+      for (let bx = offset - tile; bx < W; bx += tile) {
+        for (let by = 0; by < H; by += tile) {
+          ctx.drawImage(SPRITES.background, bx, by, tile, tile);
+        }
+      }
+    } else {
+      const sky = ctx.createLinearGradient(0, 0, 0, H);
+      sky.addColorStop(0, stage.skyTop); sky.addColorStop(1, stage.skyBottom);
+      ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+    }
     for (const b of blocks) {
       if (b.type !== "G" && hit(p, b)) p.x = p.vx > 0 ? b.x - p.w : b.x + TILE;
     }

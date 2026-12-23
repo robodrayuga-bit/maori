@@ -39,7 +39,6 @@ super maori sisters
 | `editor.html` / `js/editor.js` / `css/editor.css` | 管理者用ステージエディタ |
 | `stages.json` | 共有ステージ。全員のゲームに表示される |
 | `assets/*.svg` | キャラとブロックのオリジナル画像 |
-| `sprites.json` | ドット絵エディタで公開した画像。全員のゲームに表示される |
 
 `js/stages.js` のマップ記号は、`#` 地面、`B` レンガ、`?` ハテナブロック、`P` 土管、`o` コイン、`E` 敵、`G` ゴール、`S` スタートです。
 
@@ -73,6 +72,39 @@ super maori sisters
 | `assets/pipe.png` | 土管 |
 | `assets/coin.png` | コイン |
 | `assets/flag.png` | 旗 |
+| `assets/background.png` | 背景（繰り返し表示される） |
+
+`.jpg` でも大丈夫です。画像は全部、正方形で作ってください（例: 48×48、96×96）。背景を透明にしたPNGがおすすめです。
+
+## Java版について
+
+`Main.java` と `run.bat` はJava版です。今はHTML版を育てていくので、Java版は参考として残してあります。Java版を動かす場合は、Windows用JDK 17以降を入れて、WSLではなくWindows側のフォルダで `run.bat` をダブルクリックしてください。WSLの中で実行すると `[WARN:COPY MODE]` と表示されて画面が出ないことがあります。
+
+## ステージを自作する（管理者用）
+
+[ステージエディタ](https://robodrayuga-bit.github.io/maori/editor.html) を開くと、マウスでマスを塗ってステージを作れます。
+
+- 「共有ステージ」は `stages.json` に入っていて、リンクを開いた全員のゲームに表示されます。公式ステージも共有ステージの一部なので、編集も削除もできます。
+- 「下書き」は自分のブラウザだけに保存されます。「下書き保存してテストプレイ」で確認できます。
+- 共有ステージの編集・削除・新規追加を全員に反映するには、エディタの「全員に公開」を使います。公開には、対象リポジトリを `robodrayuga-bit/maori` だけにして Contents の Read and write 権限だけを持たせた Fine-grained token が必要です。トークンは自分のブラウザにだけ保存してください。
+- 公開後、リンク先に反映されるまで1分ほどかかることがあります。
+
+### 画像ファイルをGitHubに置く
+
+描いた画像をPNGやJPGでGitHubの `assets/` フォルダに置く方法もあります。ファイル名を次のどれかにすると、ゲームとエディタで自動的にその画像が使われます（トークン不要、GitHubにサインインしてアップロードするだけです）。
+
+| ファイル名 | 変わるもの |
+| --- | --- |
+| `assets/player.png` | 主人公 |
+| `assets/enemy.png` | 敵 |
+| `assets/ground.png` | 地面 |
+| `assets/brick.png` | レンガ |
+| `assets/star-block.png` | 星ブロック |
+| `assets/used-block.png` | 使用済みブロック |
+| `assets/pipe.png` | 土管 |
+| `assets/coin.png` | コイン |
+| `assets/flag.png` | 旗 |
+| `assets/background.png` | 背景（繰り返し表示される） |
 
 `.jpg` でも大丈夫です。画像は全部、正方形で作ってください（例: 48×48、96×96）。背景を透明にしたPNGがおすすめです。
 
