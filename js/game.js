@@ -293,7 +293,7 @@
       if (!e.alive) continue;
       const x = e.x - cam, y = e.y;
       if (spriteReady("enemy")) {
-        ctx.drawImage(SPRITES.enemy, x, y, e.w, e.h);
+        ctx.drawImage(SPRITES.enemy, x, y + e.h - e.w, e.w, e.w);
         continue;
       }
       ctx.fillStyle = "#7e54c4"; ctx.beginPath();
@@ -312,9 +312,9 @@
       if (!p.right) {
         ctx.translate(x + p.w, 0);
         ctx.scale(-1, 1);
-        ctx.drawImage(SPRITES.player, 0, y, p.w, p.h);
+        ctx.drawImage(SPRITES.player, (p.w - p.h) / 2, y, p.h, p.h);
       } else {
-        ctx.drawImage(SPRITES.player, x, y, p.w, p.h);
+        ctx.drawImage(SPRITES.player, x + (p.w - p.h) / 2, y, p.h, p.h);
       }
       ctx.restore();
       ctx.globalAlpha = 1;

@@ -479,14 +479,14 @@
   "use strict";
   var SPRITE_KEY = "maori-custom-sprites-v1";
   var DEFS = {
-    "player": { label: "主人公", cols: 18, rows: 22, src: "assets/player.svg" },
-    "enemy": { label: "敵", cols: 20, rows: 16, src: "assets/enemy.svg" },
+    "player": { label: "主人公", cols: 24, rows: 24, src: "assets/player.svg" },
+    "enemy": { label: "敵", cols: 24, rows: 24, src: "assets/enemy.svg" },
     "#": { label: "地面", cols: 24, rows: 24, src: "assets/ground.svg" },
     "B": { label: "レンガ", cols: 24, rows: 24, src: "assets/brick.svg" },
     "?": { label: "星ブロック", cols: 24, rows: 24, src: "assets/star-block.svg" },
     "U": { label: "使用済みブロック", cols: 24, rows: 24, src: "assets/used-block.svg" },
     "P": { label: "土管", cols: 24, rows: 24, src: "assets/pipe.svg" },
-    "o": { label: "コイン", cols: 18, rows: 18, src: "assets/coin.svg" },
+    "o": { label: "コイン", cols: 24, rows: 24, src: "assets/coin.svg" },
     "G": { label: "旗", cols: 24, rows: 24, src: "assets/flag.svg" }
   };
   var PALETTE = ["#000000", "#ffffff", "#e63b2e", "#ff7a28", "#ffcd28", "#58be60",
