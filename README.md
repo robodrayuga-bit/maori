@@ -2,7 +2,13 @@
 
 super maori sisters
 
-マリオのような横スクロールアクションゲーム「Maori」です。HTML版が本命で、WindowsのPCでダブルクリックするだけで遊べます。Javaのインストールは不要です。
+マリオのような横スクロールアクションゲーム「Maori」です。
+
+## 今すぐ遊ぶ
+
+[https://robodrayuga-bit.github.io/maori/](https://robodrayuga-bit.github.io/maori/)
+
+このリンクを開くだけで遊べます。ダウンロードもJavaのインストールも不要です。手元のPCで開きたい場合は、`index.html` をダブルクリックしてください。
 
 ## 遊び方
 
