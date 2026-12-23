@@ -9,7 +9,7 @@
 <body>
 <main class="editor">
   <h1>Maori ステージエディタ</h1>
-  <p class="note">管理者用です。作ったステージはこのブラウザに保存され、ゲームの公式3ステージの後ろに追加されます（数字キー4以降で選択）。全員に公開したいステージは「書き出し」でコピーして、<code>js/stages.js</code> に追加してください。</p>
+  <p class="note">管理者用です。「共有ステージ」は <code>stages.json</code> に入っていて、リンクを開いた全員のゲームに表示されます。編集・削除・新規追加を「全員に公開」すると、共有ステージが更新されます。「下書き」はこのブラウザだけに保存されます。</p>
 
   <div class="row">
     <label>編集するステージ
@@ -39,12 +39,22 @@
 
   <div class="row">
     <button id="newBtn">新規ステージ</button>
-    <button id="saveBtn">保存する</button>
-    <button id="testBtn">保存してテストプレイ</button>
-    <button id="deleteBtn">この自作ステージを削除</button>
+    <button id="saveBtn">下書きに保存</button>
+    <button id="testBtn">下書き保存してテストプレイ</button>
+    <button id="deleteBtn">このステージを削除</button>
     <a href="index.html">ゲームに戻る</a>
   </div>
   <p id="status" class="status"></p>
+
+  <h2>全員に公開する（管理者）</h2>
+  <p class="note">公開にはGitHubのアクセストークンが必要です。GitHubの Settings → Developer settings → Fine-grained tokens で、対象リポジトリを <code>robodrayuga-bit/maori</code> だけにし、権限は Contents の Read and write だけにしたトークンを作って、ここに貼ってください。トークンはこのブラウザにだけ保存され、リポジトリには入りません。チャットに貼らないでください。</p>
+  <div class="row">
+    <label>GitHubトークン
+      <input id="tokenInput" type="password" size="32" autocomplete="off" placeholder="github_pat_...">
+    </label>
+    <button id="publishBtn">このステージを全員に公開</button>
+  </div>
+  <p class="note">共有ステージを選んで削除すると、公開と同時に全員のゲームから消えます。公開後、リンク先に反映されるまで1分ほどかかることがあります。</p>
 
   <h2>書き出し／読み込み</h2>
   <div class="row">

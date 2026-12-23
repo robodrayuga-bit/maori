@@ -1,28 +1,46 @@
 // 管理者用ステージエディタ（editor.html）です。
-// 作ったステージはブラウザの localStorage に保存され、ゲーム側（js/game.js）が
-// 公式ステージの後ろに追加して読み込みます。
+//
+// ステージの置き場所は2つあります。
+// - 共有ステージ: リポジトリの stages.json。全員のゲームに表示されます。
+//   編集・削除・追加は「全員に公開」で GitHub API 経由で stages.json を更新します。
+// - 下書きステージ: このブラウザの localStorage。自分だけ遊べます。
 (function () {
   "use strict";
   var COLS = 90, ROWS = 12, VIEW_COLS = 30, TILE = 32;
   var STORAGE_KEY = "maori-custom-stages-v1";
+  var TOKEN_KEY = "maori-github-token";
+  var REPO = "robodrayuga-bit/maori";
   var BUILTIN = window.MAORI_STAGES;
   var THEMES = BUILTIN.map(function (s) {
     return { skyTop: s.skyTop, skyBottom: s.skyBottom, hill: s.hill, sun: s.sun };
   });
   var TOOLS = [
-    ["#", "地面"], ["B", "レンガ"], ["?", "？ブロック"], ["P", "土管"],
+    ["#", "地面"], ["B", "レンガ"], ["?", "星ブロック"], ["P", "土管"],
     ["o", "コイン"], ["E", "敵"], ["G", "ゴール"], ["S", "スタート"], [" ", "消す"]
   ];
   var COLORS = {
     "#": "#a65c2c", "B": "#c45428", "?": "#f8b820", "P": "#2ca840",
     "o": "#ffcd28", "E": "#7e54c4", "G": "#24be5a", "S": "#14a096"
   };
+  var SPRITE_SRC = {
+    "#": "assets/ground.svg", "B": "assets/brick.svg", "?": "assets/star-block.svg",
+    "P": "assets/pipe.svg", "o": "assets/coin.svg", "E": "assets/enemy.svg",
+    "G": "assets/flag.svg", "S": "assets/player.svg"
+  };
+  var sprites = {};
+  Object.keys(SPRITE_SRC).forEach(function (ch) {
+    var img = new Image();
+    img.src = SPRITE_SRC[ch];
+    img.onload = function () { draw(); };
+    sprites[ch] = img;
+  });
 
   function $(id) { return document.getElementById(id); }
   var canvas = $("editorCanvas"), ctx = canvas.getContext("2d");
   var tool = "#", scrollCol = 0, painting = false, paintValue = null;
-  // 編集中のステージ。customIndex が -1 なら公式ステージのコピー（保存時に新規追加）
-  var current = null, customIndex = -1;
+  var sharedStages = BUILTIN.slice();
+  // 編集中ステージの出どころ: kind は "shared" / "custom" / "new"
+  var current = null, origin = { kind: "new", index: -1 };
 
   function loadCustom() {
     try {
@@ -30,17 +48,14 @@
       return Array.isArray(list) ? list.filter(function (s) { return s && Array.isArray(s.map); }) : [];
     } catch (e) { return []; }
   }
-  function saveCustom(list) {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
-  }
+  function saveCustom(list) { localStorage.setItem(STORAGE_KEY, JSON.stringify(list)); }
   function blankMap() {
     var rows = [];
     for (var r = 0; r < ROWS; r++) {
       var line = "";
       for (var c = 0; c < COLS; c++) line += r >= 8 ? "#" : " ";
-      rows.push(line);
+      rows.push(line.split(""));
     }
-    rows = rows.map(function (line) { return line.split(""); });
     rows[7][2] = "S";
     for (var g = 5; g < ROWS; g++) rows[g][80] = "G";
     return rows.map(function (line) { return line.join(""); });
@@ -67,24 +82,24 @@
   function refreshSelect(selectedValue) {
     var select = $("stageSelect");
     select.innerHTML = "";
-    BUILTIN.forEach(function (s, i) {
+    sharedStages.forEach(function (s, i) {
       var opt = document.createElement("option");
-      opt.value = "builtin:" + i;
-      opt.textContent = "公式: " + s.name + "（コピーして編集）";
+      opt.value = "shared:" + i;
+      opt.textContent = "共有: " + (s.name || "ステージ" + (i + 1));
       select.appendChild(opt);
     });
     loadCustom().forEach(function (s, i) {
       var opt = document.createElement("option");
       opt.value = "custom:" + i;
-      opt.textContent = "自作: " + (s.name || "自作ステージ");
+      opt.textContent = "下書き: " + (s.name || "自作ステージ");
       select.appendChild(opt);
     });
     if (selectedValue) select.value = selectedValue;
   }
 
-  function loadStage(stage, idx) {
+  function loadStage(stage, kind, index) {
     current = normalize(JSON.parse(JSON.stringify(stage)));
-    customIndex = idx;
+    origin = { kind: kind, index: index };
     $("stageName").value = current.name;
     for (var i = 0; i < THEMES.length; i++) {
       if (THEMES[i].skyTop === current.skyTop) $("themeSelect").value = String(i);
@@ -93,6 +108,7 @@
   }
 
   function draw() {
+    if (!current) return;
     ctx.fillStyle = current.skyBottom;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     for (var r = 0; r < ROWS; r++) {
@@ -100,12 +116,17 @@
         var ch = current.map[r][scrollCol + c];
         var x = c * TILE, y = r * TILE;
         if (ch !== " ") {
-          ctx.fillStyle = COLORS[ch] || "#888";
-          ctx.fillRect(x + 1, y + 1, TILE - 2, TILE - 2);
-          ctx.fillStyle = "#fff";
-          ctx.font = "bold 15px sans-serif";
-          ctx.textAlign = "center";
-          ctx.fillText(ch, x + TILE / 2, y + TILE / 2 + 5);
+          var img = sprites[ch];
+          if (img && img.complete && img.naturalWidth > 0) {
+            ctx.drawImage(img, x + 1, y + 1, TILE - 2, TILE - 2);
+          } else {
+            ctx.fillStyle = COLORS[ch] || "#888";
+            ctx.fillRect(x + 1, y + 1, TILE - 2, TILE - 2);
+            ctx.fillStyle = "#fff";
+            ctx.font = "bold 15px sans-serif";
+            ctx.textAlign = "center";
+            ctx.fillText(ch, x + TILE / 2, y + TILE / 2 + 5);
+          }
         }
         ctx.strokeStyle = "rgba(255,255,255,.35)";
         ctx.strokeRect(x + .5, y + .5, TILE - 1, TILE - 1);
@@ -123,7 +144,6 @@
     var value = event.button === 2 || paintValue === " " ? " " : tool;
     var grid = current.map.map(function (line) { return line.split(""); });
     if (value === "S") {
-      // スタートは1つだけ
       grid.forEach(function (line) {
         line.forEach(function (ch, i) { if (ch === "S") line[i] = " "; });
       });
@@ -135,13 +155,10 @@
 
   function validate() {
     var text = current.map.join("");
-    var starts = (text.match(/S/g) || []).length;
-    var goals = (text.match(/G/g) || []).length;
-    if (starts !== 1) return "スタート（S）を1つ置いてください。";
-    if (goals === 0) return "ゴール（G）を置いてください。";
+    if ((text.match(/S/g) || []).length !== 1) return "スタート（S）を1つ置いてください。";
+    if ((text.match(/G/g) || []).length === 0) return "ゴール（G）を置いてください。";
     return "";
   }
-
   function collect() {
     var theme = THEMES[Number($("themeSelect").value)] || THEMES[0];
     return {
@@ -151,19 +168,125 @@
     };
   }
 
-  // 保存して、自作ステージ一覧の中の番号を返す。失敗したら -1。
-  function save() {
+  // 下書きに保存して、下書き一覧の中の番号を返す。失敗したら -1。
+  function saveDraft() {
     var problem = validate();
     if (problem) { setStatus(problem); return -1; }
     var list = loadCustom();
     var stage = collect();
-    if (customIndex >= 0 && customIndex < list.length) list[customIndex] = stage;
-    else { list.push(stage); customIndex = list.length - 1; }
+    var idx;
+    if (origin.kind === "custom" && origin.index < list.length) {
+      list[origin.index] = stage;
+      idx = origin.index;
+    } else {
+      list.push(stage);
+      idx = list.length - 1;
+    }
     saveCustom(list);
+    origin = { kind: "custom", index: idx };
     current = normalize(stage);
-    refreshSelect("custom:" + customIndex);
-    setStatus("保存しました。ゲームで数字キー「" + (BUILTIN.length + customIndex + 1) + "」を押すとこのステージで遊べます。");
-    return customIndex;
+    refreshSelect("custom:" + idx);
+    setStatus("下書きに保存しました。ゲームで数字キー「" + (sharedStages.length + idx + 1) + "」を押すとこのステージで遊べます。");
+    return idx;
+  }
+
+  // --- GitHub へ公開（stages.json を更新） ---
+  function getToken() {
+    var token = $("tokenInput").value.trim();
+    if (token) localStorage.setItem(TOKEN_KEY, token);
+    return token;
+  }
+  function publishStages(nextShared, message) {
+    var token = getToken();
+    if (!token) {
+      setStatus("公開にはGitHubトークンが必要です。下の欄に貼ってください。");
+      return Promise.resolve(false);
+    }
+    var api = "https://api.github.com/repos/" + REPO + "/contents/stages.json";
+    var headers = {
+      "Authorization": "Bearer " + token,
+      "Accept": "application/vnd.github+json"
+    };
+    setStatus("公開中です…");
+    return fetch(api + "?ref=main", { headers: headers })
+      .then(function (r) {
+        if (r.status === 404) return { sha: null };
+        if (!r.ok) throw new Error("GitHubの確認に失敗しました（" + r.status + "）。トークンの権限を確認してください。");
+        return r.json();
+      })
+      .then(function (info) {
+        var body = {
+          message: message,
+          content: btoa(unescape(encodeURIComponent(JSON.stringify(nextShared, null, 2) + "\n"))),
+          branch: "main"
+        };
+        if (info.sha) body.sha = info.sha;
+        return fetch(api, {
+          method: "PUT",
+          headers: Object.assign({ "Content-Type": "application/json" }, headers),
+          body: JSON.stringify(body)
+        });
+      })
+      .then(function (r) {
+        if (!r.ok) throw new Error("公開に失敗しました（" + r.status + "）。トークンが maori リポジトリの Contents 書き込み権限を持っているか確認してください。");
+        sharedStages = nextShared;
+        return true;
+      })
+      .catch(function (e) {
+        setStatus(e.message || "公開に失敗しました。");
+        return false;
+      });
+  }
+
+  function publishCurrent() {
+    var problem = validate();
+    if (problem) { setStatus(problem); return; }
+    var stage = collect();
+    var next = sharedStages.slice();
+    var idx;
+    if (origin.kind === "shared" && origin.index < next.length) {
+      next[origin.index] = stage;
+      idx = origin.index;
+    } else {
+      next.push(stage);
+      idx = next.length - 1;
+    }
+    publishStages(next, "Update shared Maori stages from editor").then(function (ok) {
+      if (!ok) return;
+      origin = { kind: "shared", index: idx };
+      current = normalize(stage);
+      refreshSelect("shared:" + idx);
+      setStatus("全員に公開しました。リンク先に反映されるまで1分ほどかかることがあります。");
+    });
+  }
+
+  function deleteCurrent() {
+    if (origin.kind === "custom") {
+      var list = loadCustom();
+      list.splice(origin.index, 1);
+      saveCustom(list);
+      refreshSelect("shared:0");
+      if (sharedStages.length) loadStage(sharedStages[0], "shared", 0);
+      setStatus("下書きステージを削除しました。");
+      return;
+    }
+    if (origin.kind !== "shared") {
+      setStatus("まだ保存されていないステージです。削除するものはありません。");
+      return;
+    }
+    if (sharedStages.length <= 1) {
+      setStatus("共有ステージが1つだけなので削除できません。先に別のステージを公開してください。");
+      return;
+    }
+    if (!window.confirm("共有ステージ「" + current.name + "」を削除して、全員のゲームから消しますか？")) return;
+    var next = sharedStages.slice();
+    next.splice(origin.index, 1);
+    publishStages(next, "Delete a shared Maori stage from editor").then(function (ok) {
+      if (!ok) return;
+      refreshSelect("shared:0");
+      loadStage(sharedStages[0], "shared", 0);
+      setStatus("共有ステージを削除して公開しました。反映まで1分ほどかかることがあります。");
+    });
   }
 
   // パレット
@@ -198,36 +321,21 @@
   $("stageSelect").addEventListener("change", function () {
     var parts = $("stageSelect").value.split(":");
     var idx = Number(parts[1]);
-    if (parts[0] === "builtin") {
-      var copy = JSON.parse(JSON.stringify(BUILTIN[idx]));
-      copy.name = copy.name + "（自作）";
-      loadStage(copy, -1);
-      setStatus("公式ステージのコピーを編集中です。「保存する」で自作ステージとして追加されます。");
-    } else {
-      loadStage(loadCustom()[idx], idx);
-      setStatus("");
-    }
+    if (parts[0] === "shared") loadStage(sharedStages[idx], "shared", idx);
+    else loadStage(loadCustom()[idx], "custom", idx);
+    setStatus("");
   });
   $("newBtn").addEventListener("click", function () {
-    loadStage({ name: "自作ステージ", map: blankMap() }, -1);
-    setStatus("新しいステージを作っています。「保存する」で追加されます。");
+    loadStage({ name: "自作ステージ", map: blankMap() }, "new", -1);
+    setStatus("新しいステージを作っています。「下書きに保存」か「全員に公開」で追加されます。");
   });
-  $("saveBtn").addEventListener("click", save);
+  $("saveBtn").addEventListener("click", saveDraft);
   $("testBtn").addEventListener("click", function () {
-    var idx = save();
-    if (idx >= 0) location.href = "index.html?stage=" + (BUILTIN.length + idx);
+    var idx = saveDraft();
+    if (idx >= 0) location.href = "index.html?stage=" + (sharedStages.length + idx);
   });
-  $("deleteBtn").addEventListener("click", function () {
-    if (customIndex < 0) { setStatus("公式ステージは削除できません。自作ステージを選んでください。"); return; }
-    var list = loadCustom();
-    list.splice(customIndex, 1);
-    saveCustom(list);
-    refreshSelect("builtin:0");
-    var copy = JSON.parse(JSON.stringify(BUILTIN[0]));
-    copy.name = copy.name + "（自作）";
-    loadStage(copy, -1);
-    setStatus("自作ステージを削除しました。");
-  });
+  $("deleteBtn").addEventListener("click", deleteCurrent);
+  $("publishBtn").addEventListener("click", publishCurrent);
   $("exportBtn").addEventListener("click", function () {
     var problem = validate();
     if (problem) { setStatus(problem); return; }
@@ -235,7 +343,7 @@
     $("jsonBox").value = json;
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(json).then(function () {
-        setStatus("JSONをコピーしました。js/stages.js に追加すると全員に公開できます。");
+        setStatus("JSONをコピーしました。");
       }, function () { setStatus("下の欄のJSONをコピーしてください。"); });
     } else {
       setStatus("下の欄のJSONをコピーしてください。");
@@ -256,15 +364,30 @@
       var data = JSON.parse($("jsonBox").value);
       var stage = Array.isArray(data) ? data[0] : data;
       if (!stage || !Array.isArray(stage.map)) throw new Error("bad format");
-      loadStage(stage, -1);
-      setStatus("読み込みました。「保存する」で自作ステージとして追加されます。");
+      loadStage(stage, "new", -1);
+      setStatus("読み込みました。「下書きに保存」か「全員に公開」で追加されます。");
     } catch (e) {
       setStatus("JSONを読み込めませんでした。形式を確認してください。");
     }
   });
 
-  refreshSelect("builtin:0");
-  var first = JSON.parse(JSON.stringify(BUILTIN[0]));
-  first.name = first.name + "（自作）";
-  loadStage(first, -1);
+  // トークンはこのブラウザにだけ保存する
+  try { $("tokenInput").value = localStorage.getItem(TOKEN_KEY) || ""; } catch (e) {}
+
+  refreshSelect("shared:0");
+  loadStage(sharedStages[0], "shared", 0);
+  // 共有ステージの最新版を読み込む
+  if (window.fetch) {
+    fetch("stages.json", { cache: "no-store" })
+      .then(function (r) { return r.ok ? r.json() : Promise.reject(new Error("no stages.json")); })
+      .then(function (shared) {
+        if (Array.isArray(shared) && shared.length &&
+            shared.every(function (s) { return s && Array.isArray(s.map); })) {
+          sharedStages = shared;
+          refreshSelect("shared:0");
+          loadStage(sharedStages[0], "shared", 0);
+        }
+      })
+      .catch(function () { /* 公式ステージで続行 */ });
+  }
 })();
