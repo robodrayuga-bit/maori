@@ -1,91 +1,95 @@
-import java.awt.*;
-import java.awt.event.*;
-import java.awt.image.BufferedImage;
-import java.io.File;
-import java.io.IOException;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.Font;
+import java.awt.FontMetrics;
+import java.awt.GradientPaint;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.Rectangle;
+import java.awt.RenderingHints;
+import java.awt.event.ActionEvent;
+import java.awt.event.ActionListener;
+import java.awt.event.KeyAdapter;
+import java.awt.event.KeyEvent;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
-import java.util.Map;
-import javax.imageio.ImageIO;
-import javax.swing.*;
+import javax.swing.JFrame;
+import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
+import javax.swing.Timer;
 
-public class Main extends JPanel implements ActionListener, KeyListener {
+/**
+ * Maori - a small Mario-like 2D platformer for Windows PCs.
+ *
+ * Run it with run.bat (double-click), or from PowerShell:
+ *   javac -encoding UTF-8 Main.java
+ *   java Main
+ *
+ * No image files are required: everything is drawn with Java2D,
+ * so the game starts even if a sprites folder is missing.
+ * Run it with a Windows JDK, not inside WSL, so the window is
+ * drawn by Windows directly.
+ */
+public class Main extends JPanel implements ActionListener {
 
-    private static final int TILE_SIZE = 16;
-    private static final int SCALE = 4;
-    private static final int SCALED_TILE = TILE_SIZE * SCALE; // 64px
-    private static final int VIEW_WIDTH = 800;
-    private static final int VIEW_HEIGHT = 512; // 64px * 8行
+    private static final int TILE = 48;
+    private static final int VIEW_W = 960;
+    private static final int VIEW_H = 576;
     private static final int FPS = 60;
 
-    private static final double GRAVITY = 0.55;
-    private static final double MOVE_SPEED = 4.5;
-    private static final double JUMP_STRENGTH = -11.8;
-    private static final double STOMP_BOUNCE = -8.0;
+    private static final double GRAVITY = 0.6;
+    private static final double WALK_SPEED = 4.2;
+    private static final double DASH_SPEED = 6.6;
+    private static final double JUMP_SPEED = -13.2;
+    private static final double STOMP_BOUNCE = -8.5;
 
-    // '#' = 地面, 'B' = レンガ, '?' = ハテナブロック, 'G' = ゴール, 'E' = 敵
-    private static final String[] LEVEL_MAP = {
-        "                                                                                ",
-        "                                                                                ",
-        "                                                                       G        ",
-        "                 ?   B   ?                                             G        ",
-        "                                     B   ?   B                         G        ",
-        "                         E                        E                    G        ",
-        "##################################      ##################      ################",
-        "##################################      ##################      ################"
+    // '#' ground, 'B' brick, '?' question block, 'P' pipe,
+    // 'o' coin, 'E' enemy, 'G' goal flag, 'S' start
+    private static final String[] LEVEL = {
+        "                                                                                          ",
+        "                                                                                          ",
+        "                                                                                          ",
+        "                 o o o                       o o                     o o o                ",
+        "                B ? B ? B                   B ? B               B ? B ? B                 ",
+        "                                                                                G         ",
+        "        o                  E              P                         P      E    G         ",
+        "  S           E                           P             E           P           G         ",
+        "####################    ##################P########    #########################G#########",
+        "####################    ##################P########    #########################G#########",
+        "####################    ##################P########    #########################G#########",
+        "####################    ##################P########    #########################G#########"
     };
 
-    private final Timer timer;
-    private boolean leftPressed, rightPressed, jumpPressed;
-
-    // 画像格納用
-    private BufferedImage bgImage;
-    private BufferedImage playerImage;
-    private BufferedImage enemyImage;
-    private final Map<Character, BufferedImage> blockImages = new HashMap<>();
-
-    // プレイヤー状態
-    private double px = 80;
-    private double py = 200;
-    private final int pw = 44;
-    private final int ph = 56;
-    private double vx = 0;
-    private double vy = 0;
-    private boolean onGround = false;
-    private boolean facingRight = true;
-
-    // ゲーム状態
-    private double cameraX = 0;
-    private int coins = 0;
-    private boolean gameOver = false;
-    private boolean stageCleared = false;
-    private int levelWidthPx;
-
     private static class Block {
-        int x, y, w, h;
-        char type; // '#', 'B', '?', 'U', 'G'
-        int bumpOffset = 0;
+        final int x, y;
+        char type;
+        int bump;
 
-        Block(int x, int y, int w, int h, char type) {
+        Block(int x, int y, char type) {
             this.x = x;
             this.y = y;
-            this.w = w;
-            this.h = h;
             this.type = type;
         }
 
-        Rectangle getBounds() {
-            return new Rectangle(x, y, w, h);
+        Rectangle bounds() {
+            return new Rectangle(x, y, TILE, TILE);
+        }
+    }
+
+    private static class Coin {
+        final int x, y;
+        boolean taken;
+
+        Coin(int x, int y) {
+            this.x = x;
+            this.y = y;
         }
     }
 
     private static class Enemy {
-        double x, y;
-        int w = 52, h = 48;
-        double vx = -1.6;
-        double vy = 0;
+        double x, y, vx = -1.4, vy = 0;
+        final int w = 40, h = 32;
         boolean alive = true;
 
         Enemy(double x, double y) {
@@ -93,95 +97,108 @@ public class Main extends JPanel implements ActionListener, KeyListener {
             this.y = y;
         }
 
-        Rectangle getBounds() {
+        Rectangle bounds() {
             return new Rectangle((int) Math.round(x), (int) Math.round(y), w, h);
         }
     }
 
-    private final List<Block> blocks = new ArrayList<>();
-    private final List<Enemy> enemies = new ArrayList<>();
+    private final List<Block> blocks = new ArrayList<Block>();
+    private final List<Coin> coins = new ArrayList<Coin>();
+    private final List<Enemy> enemies = new ArrayList<Enemy>();
+    private final Timer timer;
+
+    private boolean left, right, jumpHeld, dash;
+    private double px, py, vx, vy;
+    private final int pw = 36, ph = 44;
+    private boolean onGround, facingRight = true;
+    private int coyote, jumpBuffer;
+
+    private double cameraX;
+    private int levelWidth;
+    private int coinCount, score, timeLeft, frame;
+    private boolean gameOver, cleared;
 
     public Main() {
-        setPreferredSize(new Dimension(VIEW_WIDTH, VIEW_HEIGHT));
+        setPreferredSize(new Dimension(VIEW_W, VIEW_H));
         setFocusable(true);
-        addKeyListener(this);
+        setBackground(new Color(92, 168, 252));
+        addKeyListener(new KeyAdapter() {
+            @Override
+            public void keyPressed(KeyEvent e) {
+                int c = e.getKeyCode();
+                if (c == KeyEvent.VK_LEFT || c == KeyEvent.VK_A) left = true;
+                if (c == KeyEvent.VK_RIGHT || c == KeyEvent.VK_D) right = true;
+                if (c == KeyEvent.VK_SHIFT) dash = true;
+                if (c == KeyEvent.VK_SPACE || c == KeyEvent.VK_UP || c == KeyEvent.VK_W) {
+                    if (!jumpHeld) jumpBuffer = 8;
+                    jumpHeld = true;
+                }
+                if (c == KeyEvent.VK_R) reset();
+            }
 
-        loadImages();
-        initLevel();
-
+            @Override
+            public void keyReleased(KeyEvent e) {
+                int c = e.getKeyCode();
+                if (c == KeyEvent.VK_LEFT || c == KeyEvent.VK_A) left = false;
+                if (c == KeyEvent.VK_RIGHT || c == KeyEvent.VK_D) right = false;
+                if (c == KeyEvent.VK_SHIFT) dash = false;
+                if (c == KeyEvent.VK_SPACE || c == KeyEvent.VK_UP || c == KeyEvent.VK_W) {
+                    jumpHeld = false;
+                    if (vy < -5) vy = -5; // short hop when released early
+                }
+            }
+        });
+        reset();
         timer = new Timer(1000 / FPS, this);
         timer.start();
     }
 
-    private void loadImages() {
-        bgImage = loadOrFallback("sprites/bg.png", VIEW_WIDTH, VIEW_HEIGHT, new Color(92, 148, 252));
-        playerImage = loadOrFallback("sprites/player.png", pw, ph, new Color(225, 35, 35));
-        enemyImage = loadOrFallback("sprites/enemy.png", 52, 48, new Color(165, 55, 25));
-
-        blockImages.put('#', loadOrFallback("sprites/ground.png", SCALED_TILE, SCALED_TILE, new Color(184, 76, 24)));
-        blockImages.put('B', loadOrFallback("sprites/brick.png", SCALED_TILE, SCALED_TILE, new Color(216, 104, 48)));
-        blockImages.put('?', loadOrFallback("sprites/question.png", SCALED_TILE, SCALED_TILE, new Color(252, 188, 36)));
-        blockImages.put('U', loadOrFallback("sprites/used.png", SCALED_TILE, SCALED_TILE, new Color(138, 102, 72)));
-        blockImages.put('G', loadOrFallback("sprites/goal.png", SCALED_TILE, SCALED_TILE, new Color(60, 180, 75)));
-    }
-
-    private BufferedImage loadOrFallback(String path, int fallbackW, int fallbackH, Color fallbackColor) {
-        try {
-            File file = new File(path);
-            if (file.exists()) {
-                return ImageIO.read(file);
-            }
-        } catch (IOException e) {
-            System.err.println("画像の読み込みに失敗しました: " + path + " (" + e.getMessage() + ")");
-        }
-
-        // 画像ファイルが無いときの代替画像
-        BufferedImage img = new BufferedImage(fallbackW, fallbackH, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D g2 = img.createGraphics();
-        g2.setColor(fallbackColor);
-        g2.fillRect(0, 0, fallbackW, fallbackH);
-        g2.setColor(fallbackColor.darker());
-        g2.drawRect(0, 0, fallbackW - 1, fallbackH - 1);
-        g2.dispose();
-        return img;
-    }
-
-    private void initLevel() {
+    private void reset() {
         blocks.clear();
+        coins.clear();
         enemies.clear();
-        px = 80;
-        py = 200;
+        px = 96;
+        py = 300;
         vx = 0;
         vy = 0;
-        onGround = false;
-        facingRight = true;
         cameraX = 0;
-        coins = 0;
+        coinCount = 0;
+        score = 0;
+        timeLeft = 300 * FPS;
+        frame = 0;
         gameOver = false;
-        stageCleared = false;
+        cleared = false;
+        facingRight = true;
 
         int maxCols = 0;
-        for (int row = 0; row < LEVEL_MAP.length; row++) {
-            String line = LEVEL_MAP[row];
+        for (int row = 0; row < LEVEL.length; row++) {
+            String line = LEVEL[row];
             maxCols = Math.max(maxCols, line.length());
             for (int col = 0; col < line.length(); col++) {
                 char c = line.charAt(col);
-                int x = col * SCALED_TILE;
-                int y = row * SCALED_TILE;
-
-                if (c == '#' || c == 'B' || c == '?' || c == 'G') {
-                    blocks.add(new Block(x, y, SCALED_TILE, SCALED_TILE, c));
+                int x = col * TILE;
+                int y = row * TILE;
+                if (c == '#' || c == 'B' || c == '?' || c == 'P' || c == 'G') {
+                    blocks.add(new Block(x, y, c));
+                } else if (c == 'o') {
+                    coins.add(new Coin(x + TILE / 2, y + TILE / 2));
                 } else if (c == 'E') {
-                    enemies.add(new Enemy(x + 6, y + (SCALED_TILE - 48)));
+                    enemies.add(new Enemy(x + 4, y + TILE - 32));
+                } else if (c == 'S') {
+                    px = x;
+                    py = y;
                 }
             }
         }
-        levelWidthPx = maxCols * SCALED_TILE;
+        levelWidth = maxCols * TILE;
     }
 
     @Override
     public void actionPerformed(ActionEvent e) {
-        if (!gameOver && !stageCleared) {
+        if (!gameOver && !cleared) {
+            frame++;
+            if (timeLeft > 0) timeLeft--;
+            if (timeLeft == 0) gameOver = true;
             updatePlayer();
             updateEnemies();
             updateCamera();
@@ -189,89 +206,103 @@ public class Main extends JPanel implements ActionListener, KeyListener {
         repaint();
     }
 
+    private Rectangle playerRect() {
+        return new Rectangle((int) Math.round(px), (int) Math.round(py), pw, ph);
+    }
+
     private void updatePlayer() {
+        double speed = dash ? DASH_SPEED : WALK_SPEED;
         vx = 0;
-        if (leftPressed) {
-            vx = -MOVE_SPEED;
+        if (left) {
+            vx = -speed;
             facingRight = false;
         }
-        if (rightPressed) {
-            vx = MOVE_SPEED;
+        if (right) {
+            vx = speed;
             facingRight = true;
         }
 
-        if (jumpPressed && onGround) {
-            vy = JUMP_STRENGTH;
+        if (onGround) coyote = 7;
+        else if (coyote > 0) coyote--;
+        if (jumpBuffer > 0) jumpBuffer--;
+
+        if (jumpBuffer > 0 && (onGround || coyote > 0)) {
+            vy = JUMP_SPEED;
             onGround = false;
+            coyote = 0;
+            jumpBuffer = 0;
         }
 
-        vy += GRAVITY;
-        if (vy > 14.0) vy = 14.0;
+        vy = Math.min(vy + GRAVITY, 15);
 
-        // X軸移動と衝突
+        // Horizontal movement and collision.
         px += vx;
         if (px < cameraX) px = cameraX;
-        Rectangle pRectX = new Rectangle((int) Math.round(px), (int) Math.round(py), pw, ph);
+        if (px > levelWidth - pw) px = levelWidth - pw;
+        Rectangle rx = playerRect();
         for (Block b : blocks) {
             if (b.type == 'G') continue;
-            if (pRectX.intersects(b.getBounds())) {
-                if (vx > 0) {
-                    px = b.x - pw;
-                } else if (vx < 0) {
-                    px = b.x + b.w;
-                }
-                pRectX.x = (int) Math.round(px);
+            if (rx.intersects(b.bounds())) {
+                if (vx > 0) px = b.x - pw;
+                else if (vx < 0) px = b.x + TILE;
+                rx.x = (int) Math.round(px);
             }
         }
 
-        // Y軸移動と衝突
+        // Vertical movement and collision.
+        double previousBottom = py + ph;
         py += vy;
         onGround = false;
-        Rectangle pRectY = new Rectangle((int) Math.round(px), (int) Math.round(py), pw, ph);
+        Rectangle ry = playerRect();
         for (Block b : blocks) {
             if (b.type == 'G') continue;
-            if (pRectY.intersects(b.getBounds())) {
+            if (ry.intersects(b.bounds())) {
                 if (vy > 0) {
                     py = b.y - ph;
                     vy = 0;
                     onGround = true;
                 } else if (vy < 0) {
-                    py = b.y + b.h;
+                    py = b.y + TILE;
                     vy = 0;
                     if (b.type == '?') {
                         b.type = 'U';
-                        b.bumpOffset = -8;
-                        coins++;
+                        b.bump = -10;
+                        coinCount++;
+                        score += 200;
                     } else if (b.type == 'B') {
-                        b.bumpOffset = -5;
+                        b.bump = -6;
+                        score += 50;
                     }
                 }
-                pRectY.y = (int) Math.round(py);
+                ry.y = (int) Math.round(py);
             }
         }
-
         for (Block b : blocks) {
-            if (b.bumpOffset < 0) {
-                b.bumpOffset++;
-            }
+            if (b.bump < 0) b.bump++;
         }
 
-        Rectangle pRect = new Rectangle((int) Math.round(px), (int) Math.round(py), pw, ph);
+        Rectangle pr = playerRect();
+        for (Coin coin : coins) {
+            if (!coin.taken && pr.intersects(new Rectangle(coin.x - 13, coin.y - 13, 26, 26))) {
+                coin.taken = true;
+                coinCount++;
+                score += 100;
+            }
+        }
         for (Block b : blocks) {
-            if (b.type == 'G' && pRect.intersects(b.getBounds())) {
-                stageCleared = true;
+            if (b.type == 'G' && pr.intersects(b.bounds())) {
+                cleared = true;
+                score += Math.max(0, timeLeft / FPS) * 10;
                 break;
             }
         }
-
-        if (py > VIEW_HEIGHT + 40) {
-            gameOver = true;
-        }
+        if (py > VIEW_H + 80) gameOver = true;
+        // Keep the stomp check honest about where the feet were.
+        if (previousBottom < 0) gameOver = true;
     }
 
     private void updateEnemies() {
-        Rectangle pRect = new Rectangle((int) Math.round(px), (int) Math.round(py), pw, ph);
-
+        Rectangle pr = playerRect();
         Iterator<Enemy> it = enemies.iterator();
         while (it.hasNext()) {
             Enemy enemy = it.next();
@@ -279,188 +310,251 @@ public class Main extends JPanel implements ActionListener, KeyListener {
                 it.remove();
                 continue;
             }
+            if (Math.abs(enemy.x - px) > VIEW_W) continue;
 
-            if (Math.abs(enemy.x - px) > VIEW_WIDTH) continue;
-
-            enemy.vy += GRAVITY;
-            if (enemy.vy > 12.0) enemy.vy = 12.0;
+            enemy.vy = Math.min(enemy.vy + GRAVITY, 13);
 
             enemy.x += enemy.vx;
-            Rectangle eRectX = new Rectangle((int) Math.round(enemy.x), (int) Math.round(enemy.y), enemy.w, enemy.h);
+            Rectangle ex = enemy.bounds();
             boolean hitWall = false;
             for (Block b : blocks) {
                 if (b.type == 'G') continue;
-                if (eRectX.intersects(b.getBounds())) {
-                    if (enemy.vx < 0) {
-                        enemy.x = b.x + b.w;
-                    } else {
-                        enemy.x = b.x - enemy.w;
-                    }
+                if (ex.intersects(b.bounds())) {
+                    enemy.x = enemy.vx < 0 ? b.x + TILE : b.x - enemy.w;
+                    ex.x = (int) Math.round(enemy.x);
                     hitWall = true;
                 }
             }
-            if (hitWall) {
-                enemy.vx = -enemy.vx;
-            }
+            if (hitWall) enemy.vx = -enemy.vx;
 
             enemy.y += enemy.vy;
-            Rectangle eRectY = new Rectangle((int) Math.round(enemy.x), (int) Math.round(enemy.y), enemy.w, enemy.h);
+            Rectangle ey = enemy.bounds();
             for (Block b : blocks) {
                 if (b.type == 'G') continue;
-                if (eRectY.intersects(b.getBounds())) {
-                    if (enemy.vy > 0) {
-                        enemy.y = b.y - enemy.h;
-                        enemy.vy = 0;
-                    }
+                if (ey.intersects(b.bounds()) && enemy.vy > 0) {
+                    enemy.y = b.y - enemy.h;
+                    enemy.vy = 0;
+                    ey.y = (int) Math.round(enemy.y);
                 }
             }
 
-            Rectangle eRect = enemy.getBounds();
-            if (pRect.intersects(eRect)) {
-                boolean stomped = vy > 0 && (py + ph - vy) <= (enemy.y + enemy.h * 0.55);
+            if (pr.intersects(enemy.bounds())) {
+                boolean stomped = vy > 0 && py + ph - vy <= enemy.y + enemy.h * 0.6;
                 if (stomped) {
                     enemy.alive = false;
                     vy = STOMP_BOUNCE;
                     onGround = false;
-                    coins += 1;
+                    score += 200;
                 } else {
                     gameOver = true;
                 }
             }
-
-            if (enemy.y > VIEW_HEIGHT + 40) {
-                enemy.alive = false;
-            }
+            if (enemy.y > VIEW_H + 80) enemy.alive = false;
         }
     }
 
     private void updateCamera() {
-        double targetCamX = px - VIEW_WIDTH * 0.35;
-        if (targetCamX < cameraX) {
-            targetCamX = cameraX;
-        }
-        double maxCamX = Math.max(0, levelWidthPx - VIEW_WIDTH);
-        if (targetCamX > maxCamX) {
-            targetCamX = maxCamX;
-        }
-        cameraX = targetCamX;
+        double target = px - VIEW_W * 0.38;
+        target = Math.max(cameraX, target); // camera only moves forward
+        target = Math.min(target, Math.max(0, levelWidth - VIEW_W));
+        cameraX = target;
     }
 
     @Override
     protected void paintComponent(Graphics g) {
         super.paintComponent(g);
         Graphics2D g2 = (Graphics2D) g.create();
-
-        // ドット絵の拡大をくっきりさせる
-        g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
-
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         int cam = (int) Math.round(cameraX);
 
-        // 背景描画（視差スクロールで横ループ）
-        drawParallaxBackground(g2, cam);
-
-        // ブロック描画
-        for (Block b : blocks) {
-            int drawX = b.x - cam;
-            int drawY = b.y + b.bumpOffset;
-            if (drawX + b.w < 0 || drawX > VIEW_WIDTH) continue;
-
-            BufferedImage img = blockImages.get(b.type);
-            if (img != null) {
-                g2.drawImage(img, drawX, drawY, b.w, b.h, null);
-            }
+        drawBackground(g2, cam);
+        for (Block b : blocks) drawBlock(g2, b, cam);
+        for (Coin coin : coins) {
+            if (!coin.taken) drawCoin(g2, coin.x - cam, coin.y);
         }
-
-        // 敵描画
         for (Enemy enemy : enemies) {
-            if (!enemy.alive) continue;
-            int drawX = (int) Math.round(enemy.x) - cam;
-            int drawY = (int) Math.round(enemy.y);
-            if (drawX + enemy.w < 0 || drawX > VIEW_WIDTH) continue;
-
-            g2.drawImage(enemyImage, drawX, drawY, enemy.w, enemy.h, null);
+            if (enemy.alive) drawEnemy(g2, (int) Math.round(enemy.x) - cam, (int) Math.round(enemy.y));
         }
+        drawPlayer(g2, (int) Math.round(px) - cam, (int) Math.round(py));
+        drawHud(g2);
 
-        // プレイヤー描画（左向きのときは左右反転）
-        int pDrawX = (int) Math.round(px) - cam;
-        int pDrawY = (int) Math.round(py);
-        if (facingRight) {
-            g2.drawImage(playerImage, pDrawX, pDrawY, pw, ph, null);
-        } else {
-            g2.drawImage(playerImage, pDrawX + pw, pDrawY, -pw, ph, null);
-        }
-
-        // HUD
-        g2.setColor(Color.WHITE);
-        g2.setFont(new Font("Monospaced", Font.BOLD, 20));
-        g2.drawString("COINS: " + coins, 24, 34);
-
-        g2.setFont(new Font("SansSerif", Font.PLAIN, 14));
-        g2.drawString("移動: A/D または ←/→  |  ジャンプ: Space/W/↑  |  リセット: R", 24, 58);
-
-        if (gameOver || stageCleared) {
-            g2.setColor(new Color(0, 0, 0, 150));
-            g2.fillRect(0, 0, VIEW_WIDTH, VIEW_HEIGHT);
-
-            g2.setColor(stageCleared ? new Color(255, 220, 70) : new Color(255, 90, 90));
-            g2.setFont(new Font("SansSerif", Font.BOLD, 42));
-            String msg = stageCleared ? "STAGE CLEAR!" : "GAME OVER";
-            FontMetrics fm = g2.getFontMetrics();
-            g2.drawString(msg, (VIEW_WIDTH - fm.stringWidth(msg)) / 2, VIEW_HEIGHT / 2 - 10);
-
+        if (gameOver || cleared) {
+            g2.setColor(new Color(0, 0, 0, 155));
+            g2.fillRect(0, 0, VIEW_W, VIEW_H);
+            g2.setColor(cleared ? new Color(255, 220, 80) : new Color(255, 100, 100));
+            g2.setFont(new Font("SansSerif", Font.BOLD, 52));
+            drawCentered(g2, cleared ? "STAGE CLEAR!" : "GAME OVER", VIEW_H / 2 - 16);
             g2.setColor(Color.WHITE);
-            g2.setFont(new Font("SansSerif", Font.PLAIN, 20));
-            String sub = "Rキーでリトライ";
-            FontMetrics fm2 = g2.getFontMetrics();
-            g2.drawString(sub, (VIEW_WIDTH - fm2.stringWidth(sub)) / 2, VIEW_HEIGHT / 2 + 35);
+            g2.setFont(new Font("SansSerif", Font.PLAIN, 22));
+            drawCentered(g2, "Score: " + score + "    Press R to retry", VIEW_H / 2 + 34);
         }
-
         g2.dispose();
     }
 
-    private void drawParallaxBackground(Graphics2D g2, int cam) {
-        if (bgImage == null) return;
-        int bgW = bgImage.getWidth();
-        if (bgW <= 0) return;
+    private void drawCentered(Graphics2D g2, String text, int y) {
+        FontMetrics fm = g2.getFontMetrics();
+        g2.drawString(text, (VIEW_W - fm.stringWidth(text)) / 2, y);
+    }
 
-        // 背景はカメラより少しゆっくり動かす（0.5倍）
-        int offset = (int) ((cam * 0.5) % bgW);
-        if (offset < 0) offset += bgW;
+    private void drawBackground(Graphics2D g2, int cam) {
+        g2.setPaint(new GradientPaint(0, 0, new Color(84, 160, 255), 0, VIEW_H, new Color(190, 230, 255)));
+        g2.fillRect(0, 0, VIEW_W, VIEW_H);
 
-        for (int x = -offset; x < VIEW_WIDTH; x += bgW) {
-            g2.drawImage(bgImage, x, 0, bgW, VIEW_HEIGHT, null);
+        g2.setColor(new Color(255, 244, 170));
+        g2.fillOval(VIEW_W - 130, 42, 72, 72);
+
+        // Clouds and hills move slower than the world (parallax).
+        g2.setColor(new Color(255, 255, 255, 225));
+        for (int i = 0; i < 10; i++) {
+            int x = (int) ((i * 340 - cam * 0.35) % (VIEW_W + 260));
+            if (x < -260) x += VIEW_W + 260;
+            int y = 48 + (i % 3) * 42;
+            g2.fillOval(x, y, 96, 34);
+            g2.fillOval(x + 28, y - 18, 58, 38);
+        }
+        g2.setColor(new Color(88, 190, 96));
+        for (int i = 0; i < 8; i++) {
+            int x = (int) ((i * 430 - cam * 0.55) % (VIEW_W + 420));
+            if (x < -420) x += VIEW_W + 420;
+            g2.fillOval(x, VIEW_H - 190, 360, 210);
         }
     }
 
-    @Override
-    public void keyPressed(KeyEvent e) {
-        int code = e.getKeyCode();
-        if (code == KeyEvent.VK_A || code == KeyEvent.VK_LEFT) leftPressed = true;
-        if (code == KeyEvent.VK_D || code == KeyEvent.VK_RIGHT) rightPressed = true;
-        if (code == KeyEvent.VK_SPACE || code == KeyEvent.VK_W || code == KeyEvent.VK_UP) jumpPressed = true;
-        if (code == KeyEvent.VK_R) initLevel();
+    private void drawBlock(Graphics2D g2, Block b, int cam) {
+        int x = b.x - cam;
+        int y = b.y + b.bump;
+        if (x + TILE < 0 || x > VIEW_W) return;
+
+        if (b.type == '#') {
+            g2.setColor(new Color(166, 92, 44));
+            g2.fillRect(x, y, TILE, TILE);
+            g2.setColor(new Color(76, 190, 72));
+            g2.fillRect(x, y, TILE, 14);
+            g2.setColor(new Color(120, 62, 28));
+            g2.drawRect(x, y, TILE - 1, TILE - 1);
+        } else if (b.type == 'B') {
+            g2.setColor(new Color(196, 84, 40));
+            g2.fillRect(x, y, TILE, TILE);
+            g2.setColor(new Color(120, 44, 20));
+            g2.drawRect(x, y, TILE - 1, TILE - 1);
+            g2.drawLine(x, y + 16, x + TILE, y + 16);
+            g2.drawLine(x, y + 32, x + TILE, y + 32);
+            g2.drawLine(x + 24, y, x + 24, y + 16);
+            g2.drawLine(x + 12, y + 16, x + 12, y + 32);
+            g2.drawLine(x + 36, y + 16, x + 36, y + 32);
+            g2.drawLine(x + 24, y + 32, x + 24, y + TILE);
+        } else if (b.type == '?' || b.type == 'U') {
+            boolean used = b.type == 'U';
+            g2.setColor(used ? new Color(150, 108, 72) : new Color(248, 184, 32));
+            g2.fillRoundRect(x + 2, y + 2, TILE - 4, TILE - 4, 8, 8);
+            g2.setColor(used ? new Color(104, 72, 44) : new Color(160, 96, 8));
+            g2.drawRoundRect(x + 2, y + 2, TILE - 5, TILE - 5, 8, 8);
+            if (!used) {
+                g2.setColor(Color.WHITE);
+                g2.setFont(new Font("SansSerif", Font.BOLD, 30));
+                drawCenteredAt(g2, "?", x + TILE / 2, y + 35);
+            }
+        } else if (b.type == 'P') {
+            g2.setColor(new Color(44, 168, 64));
+            g2.fillRect(x + 4, y, TILE - 8, TILE);
+            g2.setColor(new Color(28, 112, 42));
+            g2.drawRect(x + 4, y, TILE - 9, TILE - 1);
+            g2.setColor(new Color(112, 220, 128));
+            g2.fillRect(x + 11, y + 3, 7, TILE - 6);
+        } else if (b.type == 'G') {
+            g2.setColor(new Color(70, 70, 80));
+            g2.fillRect(x + TILE / 2 - 3, y, 6, TILE);
+            g2.setColor(new Color(36, 190, 90));
+            int[] xs = {x + TILE / 2 + 3, x + TILE - 3, x + TILE / 2 + 3};
+            int[] ys = {y + 4, y + 16, y + 28};
+            g2.fillPolygon(xs, ys, 3);
+        }
     }
 
-    @Override
-    public void keyReleased(KeyEvent e) {
-        int code = e.getKeyCode();
-        if (code == KeyEvent.VK_A || code == KeyEvent.VK_LEFT) leftPressed = false;
-        if (code == KeyEvent.VK_D || code == KeyEvent.VK_RIGHT) rightPressed = false;
-        if (code == KeyEvent.VK_SPACE || code == KeyEvent.VK_W || code == KeyEvent.VK_UP) jumpPressed = false;
+    private void drawCenteredAt(Graphics2D g2, String text, int centerX, int baselineY) {
+        FontMetrics fm = g2.getFontMetrics();
+        g2.drawString(text, centerX - fm.stringWidth(text) / 2, baselineY);
     }
 
-    @Override
-    public void keyTyped(KeyEvent e) {}
+    private void drawCoin(Graphics2D g2, int cx, int cy) {
+        int w = (int) (18 + 8 * Math.abs(Math.sin(frame * 0.08)));
+        g2.setColor(new Color(255, 205, 40));
+        g2.fillOval(cx - w / 2, cy - 14, w, 28);
+        g2.setColor(new Color(190, 130, 10));
+        g2.drawOval(cx - w / 2, cy - 14, w, 28);
+    }
+
+    private void drawEnemy(Graphics2D g2, int x, int y) {
+        g2.setColor(new Color(126, 84, 196));
+        g2.fillRoundRect(x, y + 6, 40, 24, 18, 18);
+        g2.setColor(new Color(92, 54, 152));
+        g2.fillRect(x + 3, y + 27, 13, 5);
+        g2.fillRect(x + 24, y + 27, 13, 5);
+        g2.setColor(Color.WHITE);
+        g2.fillOval(x + 8, y + 11, 9, 11);
+        g2.fillOval(x + 23, y + 11, 9, 11);
+        g2.setColor(Color.BLACK);
+        g2.fillOval(x + 11, y + 15, 4, 5);
+        g2.fillOval(x + 26, y + 15, 4, 5);
+    }
+
+    private void drawPlayer(Graphics2D g2, int x, int y) {
+        int dir = facingRight ? 1 : -1;
+        // Legs (simple run cycle).
+        int step = onGround && (left || right) ? (frame / 6) % 2 : 0;
+        g2.setColor(new Color(40, 70, 170));
+        g2.fillRect(x + 6 + (step == 0 ? 0 : 5), y + 32, 10, 10);
+        g2.fillRect(x + 20 - (step == 0 ? 0 : 5), y + 32, 10, 10);
+        g2.setColor(new Color(90, 48, 24));
+        g2.fillRect(x + 4 + (step == 0 ? 0 : 5), y + 41, 13, 5);
+        g2.fillRect(x + 19 - (step == 0 ? 0 : 5), y + 41, 13, 5);
+        // Body and arms.
+        g2.setColor(new Color(20, 160, 150));
+        g2.fillRoundRect(x + 5, y + 18, 26, 18, 8, 8);
+        g2.setColor(new Color(255, 205, 160));
+        g2.fillOval(x + (dir > 0 ? 27 : 0), y + 24, 9, 9);
+        // Head.
+        g2.fillOval(x + 6, y + 4, 24, 22);
+        g2.setColor(Color.BLACK);
+        g2.fillOval(x + (dir > 0 ? 21 : 11), y + 13, 4, 5);
+        // Cap.
+        g2.setColor(new Color(20, 160, 150));
+        g2.fillArc(x + 4, y - 2, 28, 18, 0, 180);
+        g2.fillRect(x + (dir > 0 ? 18 : 2), y + 7, 17, 5);
+        g2.setColor(Color.WHITE);
+        g2.setFont(new Font("SansSerif", Font.BOLD, 11));
+        drawCenteredAt(g2, "M", x + 18, y + 8);
+    }
+
+    private void drawHud(Graphics2D g2) {
+        g2.setColor(new Color(0, 0, 0, 90));
+        g2.fillRoundRect(14, 12, 470, 58, 12, 12);
+        g2.setColor(Color.WHITE);
+        g2.setFont(new Font("SansSerif", Font.BOLD, 20));
+        g2.drawString("MAORI", 28, 38);
+        g2.setFont(new Font("SansSerif", Font.PLAIN, 17));
+        g2.drawString("Score " + score + "   Coins " + coinCount
+                + "   Time " + Math.max(0, timeLeft / FPS), 28, 62);
+        g2.setFont(new Font("SansSerif", Font.PLAIN, 15));
+        g2.drawString("Move: Left/Right or A/D    Jump: Space    Dash: Shift    Retry: R",
+                520, 38);
+    }
 
     public static void main(String[] args) {
-        SwingUtilities.invokeLater(() -> {
-            JFrame frame = new JFrame("Mario-like 2D Pixel Platformer");
-            frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-            frame.setResizable(false);
-            frame.add(new Main());
-            frame.pack();
-            frame.setLocationRelativeTo(null);
-            frame.setVisible(true);
+        SwingUtilities.invokeLater(new Runnable() {
+            @Override
+            public void run() {
+                JFrame frame = new JFrame("Maori");
+                Main game = new Main();
+                frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+                frame.setResizable(false);
+                frame.add(game);
+                frame.pack();
+                frame.setLocationRelativeTo(null);
+                frame.setVisible(true);
+                frame.toFront();
+                game.requestFocusInWindow();
+            }
         });
     }
 }
