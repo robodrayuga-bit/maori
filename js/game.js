@@ -3,7 +3,15 @@
 (function () {
   "use strict";
   const TILE = 48, W = 960, H = 576;
-  const STAGES = window.MAORI_STAGES;
+  // エディタ（editor.html）で作った自作ステージはブラウザに保存されていて、
+  // 公式3ステージの後ろに追加されます。
+  const STAGES = window.MAORI_STAGES.slice();
+  try {
+    const custom = JSON.parse(localStorage.getItem("maori-custom-stages-v1") || "[]");
+    if (Array.isArray(custom)) {
+      custom.forEach(s => { if (s && Array.isArray(s.map)) STAGES.push(s); });
+    }
+  } catch (e) { /* 保存データが壊れていても公式ステージで遊べるようにする */ }
   const canvas = document.getElementById("game");
   const ctx = canvas.getContext("2d");
   const keys = {};
@@ -11,10 +19,13 @@
   let stageIndex = 0, coinCount = 0, score = 0;
   let stageStartScore = 0, stageStartCoins = 0;
   let timeLeft, frame, gameOver, cleared, paused = false;
+  let lives = 3, invincible = 0, coyote = 0, jumpBuffer = 0;
+  let startX = 96, startY = 300;
 
   function resetStage(index, keepTotals) {
     stageIndex = index;
-    if (!keepTotals) { score = 0; coinCount = 0; }
+    if (!keepTotals) { score = 0; coinCount = 0; lives = 3; }
+    invincible = 0; coyote = 0; jumpBuffer = 0;
     stageStartScore = score;
     stageStartCoins = coinCount;
     blocks = []; coins = []; enemies = [];
@@ -28,8 +39,8 @@
         const x = col * TILE, y = row * TILE;
         if ("#B?PG".includes(c)) blocks.push({ x, y, type: c, bump: 0 });
         else if (c === "o") coins.push({ x: x + 24, y: y + 24, taken: false });
-        else if (c === "E") enemies.push({ x: x + 4, y: y + 16, w: 40, h: 32, vx: -1.4, vy: 0, alive: true });
-        else if (c === "S") { player.x = x; player.y = y; }
+        else if (c === "E") enemies.push({ x: x + 4, y: y + 16, w: 40, h: 32, vx: -(0.9 + Math.min(stageIndex, 4) * 0.15), vy: 0, alive: true });
+        else if (c === "S") { player.x = x; player.y = y; startX = x; startY = y; }
       });
     });
     levelWidth = maxCols * TILE;
@@ -38,7 +49,18 @@
   function retryStage() {
     score = stageStartScore;
     coinCount = stageStartCoins;
+    lives = 3;
     resetStage(stageIndex, true);
+  }
+
+  // 敵に当たっても即ゲームオーバーにはせず、残機を1つ減らして無敵時間をつける
+  function hurt(bounce) {
+    if (invincible > 0 || gameOver || cleared) return;
+    lives--;
+    window.MaoriAudio.play("over");
+    if (lives <= 0) { gameOver = true; return; }
+    invincible = 140;
+    if (bounce) player.vy = -7.5;
   }
 
   const hit = (a, b) => a.x < b.x + TILE && a.x + a.w > b.x && a.y < b.y + TILE && a.y + a.h > b.y;
@@ -48,14 +70,21 @@
     frame++;
     if (--timeLeft <= 0) { gameOver = true; window.MaoriAudio.play("over"); }
     const p = player;
-    const speed = keys.Shift ? 6.6 : 4.2;
+    if (invincible > 0) invincible--;
+    if (jumpBuffer > 0) jumpBuffer--;
+    if (player.ground) coyote = 7; else if (coyote > 0) coyote--;
+    const speed = keys.Shift ? 6.8 : 4.4;
     p.vx = 0;
     if (keys.ArrowLeft || keys.KeyA) { p.vx = -speed; p.right = false; }
     if (keys.ArrowRight || keys.KeyD) { p.vx = speed; p.right = true; }
-    if ((keys.Space || keys.ArrowUp || keys.KeyW) && p.ground) {
-      p.vy = -13.2; p.ground = false; window.MaoriAudio.play("jump");
+    // コヨーテタイム（崖を離れた直後でも跳べる）とジャンプ先行入力で操作をやさしくする
+    if (jumpBuffer > 0 && (p.ground || coyote > 0)) {
+      p.vy = -13.8; p.ground = false; coyote = 0; jumpBuffer = 0;
+      window.MaoriAudio.play("jump");
     }
-    p.vy = Math.min(p.vy + 0.6, 15);
+    // ジャンプボタンを離すと上昇が弱まる（小ジャンプができる）
+    const rising = p.vy < 0 && (keys.Space || keys.ArrowUp || keys.KeyW);
+    p.vy = Math.min(p.vy + (rising ? 0.5 : 0.72), 14);
 
     p.x += p.vx;
     p.x = Math.max(cameraX, Math.min(p.x, levelWidth - p.w));
@@ -88,7 +117,16 @@
       score += Math.max(0, Math.floor(timeLeft / 60)) * 10;
       window.MaoriAudio.play("clear");
     }
-    if (p.y > H + 80 && !gameOver) { gameOver = true; window.MaoriAudio.play("over"); }
+    if (p.y > H + 80 && !gameOver) {
+      lives--;
+      window.MaoriAudio.play("over");
+      if (lives <= 0) gameOver = true;
+      else {
+        // 落ちたらスタート地点に戻る（集めたコインとスコアはそのまま）
+        p.x = startX; p.y = startY; p.vx = 0; p.vy = 0;
+        cameraX = 0; invincible = 90;
+      }
+    }
 
     for (const e of enemies) {
       if (!e.alive || Math.abs(e.x - p.x) > W) continue;
@@ -104,8 +142,8 @@
       if (p.x < e.x + e.w && p.x + p.w > e.x && p.y < e.y + e.h && p.y + p.h > e.y) {
         if (p.vy > 0 && p.y + p.h - p.vy <= e.y + e.h * 0.6) {
           e.alive = false; p.vy = -8.5; score += 200; window.MaoriAudio.play("stomp");
-        } else if (!gameOver) {
-          gameOver = true; window.MaoriAudio.play("over");
+        } else {
+          hurt(true);
         }
       }
       if (e.y > H + 80) e.alive = false;
@@ -178,6 +216,7 @@
       ctx.beginPath(); ctx.arc(x + 27, y + 17, 2, 0, 7); ctx.fill();
     }
     const p = player, x = p.x - cam, y = p.y;
+    if (invincible > 0 && Math.floor(frame / 4) % 2 === 0) ctx.globalAlpha = 0.35;
     ctx.fillStyle = "#2846aa"; ctx.fillRect(x + 6, y + 32, 10, 10); ctx.fillRect(x + 20, y + 32, 10, 10);
     ctx.fillStyle = "#5a3018"; ctx.fillRect(x + 4, y + 41, 13, 5); ctx.fillRect(x + 19, y + 41, 13, 5);
     ctx.fillStyle = "#14a096"; ctx.fillRect(x + 5, y + 18, 26, 18);
@@ -187,12 +226,13 @@
     ctx.fillRect(x + (p.right ? 18 : 2), y + 7, 17, 5);
     ctx.fillStyle = "#fff"; ctx.font = "bold 11px sans-serif"; ctx.textAlign = "center";
     ctx.fillText("M", x + 18, y + 8);
+    ctx.globalAlpha = 1;
 
     ctx.fillStyle = "rgba(0,0,0,.35)"; ctx.fillRect(14, 12, 560, 58);
     ctx.fillStyle = "#fff"; ctx.textAlign = "left";
     ctx.font = "bold 20px sans-serif"; ctx.fillText("MAORI  " + stage.name, 28, 38);
     ctx.font = "17px sans-serif";
-    ctx.fillText("Score " + score + "   Coins " + coinCount +
+    ctx.fillText("Score " + score + "   Coins " + coinCount + "   Lives " + lives +
       "   Time " + Math.max(0, Math.floor(timeLeft / 60)) +
       (window.MaoriAudio.isMuted() ? "   Sound OFF" : ""), 28, 62);
 
@@ -224,9 +264,14 @@
     if (e.code === "Enter" && cleared && stageIndex < STAGES.length - 1) {
       resetStage(stageIndex + 1, true);
     }
+    if (["Space", "ArrowUp", "KeyW"].includes(e.code) && !e.repeat) jumpBuffer = 9;
+    // 数字キーでステージ選択（4以降は自作ステージ）
+    const num = /^Digit([1-9])$/.exec(e.code);
+    if (num && Number(num[1]) <= STAGES.length) resetStage(Number(num[1]) - 1, false);
   });
   addEventListener("keyup", e => { keys[e.code] = false; });
 
-  resetStage(0, false);
+  const startParam = Number(new URLSearchParams(location.search).get("stage"));
+  resetStage(Number.isInteger(startParam) && startParam >= 0 && startParam < STAGES.length ? startParam : 0, false);
   (function loop() { update(); draw(); requestAnimationFrame(loop); })();
 })();

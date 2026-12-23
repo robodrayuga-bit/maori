@@ -1,0 +1,72 @@
+/* ステージエディタ（editor.html）専用の見た目です。 */
+main.editor {
+  text-align: left;
+  max-width: 1000px;
+  margin: 0 auto;
+}
+main.editor h1 {
+  font-size: 24px;
+  margin: 8px 0;
+}
+main.editor h2 {
+  font-size: 18px;
+  margin: 24px 0 8px;
+}
+.note {
+  color: #cfe2ff;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin: 12px 0;
+}
+.row label {
+  font-size: 14px;
+}
+button, select, input[type="text"] {
+  font-size: 15px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid #7aa5d8;
+}
+button {
+  background: #fff;
+  color: #17365d;
+  cursor: pointer;
+}
+button:hover {
+  background: #dceaff;
+}
+button.tool.active {
+  background: #ffcd28;
+  border-color: #be820a;
+  font-weight: bold;
+}
+#editorCanvas {
+  background: #5ca8fc;
+  cursor: crosshair;
+  touch-action: none;
+}
+#scroll {
+  flex: 1;
+}
+.status {
+  min-height: 1.4em;
+  font-weight: bold;
+  color: #ffdf6b;
+}
+textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 8px;
+  padding: 8px;
+  font-family: monospace;
+  font-size: 13px;
+}
+a {
+  color: #ffdf6b;
+}

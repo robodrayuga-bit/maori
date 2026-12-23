@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Maori ステージエディタ（管理者用）</title>
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/editor.css">
+</head>
+<body>
+<main class="editor">
+  <h1>Maori ステージエディタ</h1>
+  <p class="note">管理者用です。作ったステージはこのブラウザに保存され、ゲームの公式3ステージの後ろに追加されます（数字キー4以降で選択）。全員に公開したいステージは「書き出し」でコピーして、<code>js/stages.js</code> に追加してください。</p>
+
+  <div class="row">
+    <label>編集するステージ
+      <select id="stageSelect"></select>
+    </label>
+    <label>名前
+      <input id="stageName" type="text" size="18">
+    </label>
+    <label>背景
+      <select id="themeSelect">
+        <option value="0">緑の丘</option>
+        <option value="1">夕焼けの崖</option>
+        <option value="2">夜の城への道</option>
+      </select>
+    </label>
+  </div>
+
+  <div class="row" id="palette"></div>
+
+  <canvas id="editorCanvas" width="960" height="384"></canvas>
+  <div class="row">
+    <span>横スクロール</span>
+    <input id="scroll" type="range" min="0" max="60" value="0">
+    <span id="scrollLabel"></span>
+  </div>
+  <p class="note">マスをクリック／ドラッグで配置、右クリックで消去。スタート（S）は1つだけ、ゴール（G）は縦に並べると旗になります。</p>
+
+  <div class="row">
+    <button id="newBtn">新規ステージ</button>
+    <button id="saveBtn">保存する</button>
+    <button id="testBtn">保存してテストプレイ</button>
+    <button id="deleteBtn">この自作ステージを削除</button>
+    <a href="index.html">ゲームに戻る</a>
+  </div>
+  <p id="status" class="status"></p>
+
+  <h2>書き出し／読み込み</h2>
+  <div class="row">
+    <button id="exportBtn">書き出し（JSONをコピー）</button>
+    <button id="downloadBtn">JSONをダウンロード</button>
+    <button id="importBtn">下のJSONを読み込む</button>
+  </div>
+  <textarea id="jsonBox" rows="6" placeholder="書き出したJSONがここに出ます。読み込むときはJSONを貼って「読み込む」を押してください。"></textarea>
+</main>
+<script src="js/stages.js"></script>
+<script src="js/editor.js"></script>
+</body>
+</html>
