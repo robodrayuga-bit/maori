@@ -33,6 +33,13 @@
     img.src = SPRITE_SRC[ch];
     img.onload = function () { draw(); };
     sprites[ch] = img;
+    // GitHubの assets/ に置いたPNG/JPGがあればそちらを表示する
+    [SPRITE_SRC[ch].replace(/\.svg$/, ".png"),
+     SPRITE_SRC[ch].replace(/\.svg$/, ".jpg")].forEach(function (src) {
+      var candidate = new Image();
+      candidate.onload = function () { sprites[ch] = candidate; draw(); };
+      candidate.src = src;
+    });
   });
 
   function $(id) { return document.getElementById(id); }
@@ -561,10 +568,20 @@
     currentKey = key;
     grid = blankGrid();
     draw();
-    var src = localSprites[key] || sharedSprites[key] || DEFS[key].src;
-    var img = new Image();
-    img.onload = function () { if (currentKey === key) imageToGrid(img); };
-    img.src = src;
+    var candidates = [];
+    if (localSprites[key]) candidates.push(localSprites[key]);
+    if (sharedSprites[key]) candidates.push(sharedSprites[key]);
+    candidates.push(DEFS[key].src.replace(/\.svg$/, ".png"));
+    candidates.push(DEFS[key].src.replace(/\.svg$/, ".jpg"));
+    candidates.push(DEFS[key].src);
+    var tryNext = function (index) {
+      if (index >= candidates.length) return;
+      var img = new Image();
+      img.onload = function () { if (currentKey === key) imageToGrid(img); };
+      img.onerror = function () { tryNext(index + 1); };
+      img.src = candidates[index];
+    };
+    tryNext(0);
   }
   function gridToDataUrl() {
     var scale = 4;

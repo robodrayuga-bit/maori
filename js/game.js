@@ -40,6 +40,19 @@
     const img = new Image();
     img.src = src;
     SPRITES[name] = img;
+    // GitHubの assets/ に同じ名前のPNG/JPGを置くと、そちらが優先されます。
+    // 例: assets/player.png をアップロードすると主人公の画像が変わります。
+    const uploaded = [src.replace(/\.svg$/, ".png"), src.replace(/\.svg$/, ".jpg")];
+    const tryUploaded = index => {
+      if (index >= uploaded.length) return;
+      const candidate = new Image();
+      candidate.onload = () => {
+        if (!SPRITES.overridden || !SPRITES.overridden[name]) SPRITES[name] = candidate;
+      };
+      candidate.onerror = () => tryUploaded(index + 1);
+      candidate.src = uploaded[index];
+    };
+    tryUploaded(0);
   });
   const spriteReady = name => {
     const img = SPRITES[name];
@@ -55,6 +68,8 @@
         const img = new Image();
         img.src = map[name];
         SPRITES[name] = img;
+        SPRITES.overridden = SPRITES.overridden || {};
+        SPRITES.overridden[name] = true;
       }
     });
   };
