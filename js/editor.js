@@ -358,6 +358,27 @@
     if (idx >= 0) location.href = "index.html?stage=" + (sharedStages.length + idx);
   });
   $("deleteBtn").addEventListener("click", deleteCurrent);
+  // トークンなしで共有できるリンク（ステージのデータをURLに入れる）
+  function encodeShare(data) {
+    return btoa(unescape(encodeURIComponent(JSON.stringify(data))))
+      .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+  function copyShareLink(hash, label) {
+    var url = location.origin + location.pathname.replace(/editor\.html$/, "index.html") + hash;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(function () {
+        setStatus(label + "の共有リンクをコピーしました。友達に送ると、そのまま遊べます。");
+      }, function () { window.prompt(label + "の共有リンクです。コピーしてください。", url); });
+    } else {
+      window.prompt(label + "の共有リンクです。コピーしてください。", url);
+    }
+  }
+  window.MaoriShareLink = { encode: encodeShare, copy: copyShareLink };
+  $("shareStageBtn").addEventListener("click", function () {
+    var problem = validate();
+    if (problem) { setStatus(problem); return; }
+    copyShareLink("#stage=" + encodeShare(collect()), "ステージ");
+  });
   $("publishBtn").addEventListener("click", publishCurrent);
   $("tokenCheckBtn").addEventListener("click", function () {
     var token = getToken();
@@ -669,6 +690,11 @@
       sharedSprites = next;
       setStatus("画像を全員に公開しました。リンク先に反映されるまで1分ほどかかることがあります。");
     });
+  });
+  $("shareSpriteBtn").addEventListener("click", function () {
+    if (!saveLocal()) return;
+    var data = Object.assign({}, sharedSprites, localSprites);
+    window.MaoriShareLink.copy("#sprites=" + window.MaoriShareLink.encode(data), "画像");
   });
   $("spriteFile").addEventListener("change", function () {
     var file = $("spriteFile").files && $("spriteFile").files[0];
