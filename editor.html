@@ -46,6 +46,38 @@
   </div>
   <p id="status" class="status"></p>
 
+  <h2>ドット絵エディタ</h2>
+  <p class="note">キャラやブロックの画像を、自分たちで描いたドット絵に変えられます。描いたら「この画像を保存」で自分のゲームに反映、「画像を全員に公開」でみんなのゲームにも反映されます（公開には下のGitHubトークンが必要です）。手元の画像ファイルを取り込んでドット絵化することもできます。</p>
+  <div class="row">
+    <label>描く画像
+      <select id="spriteSelect">
+        <option value="player">主人公</option>
+        <option value="enemy">敵</option>
+        <option value="#">地面</option>
+        <option value="B">レンガ</option>
+        <option value="?">星ブロック</option>
+        <option value="U">使用済みブロック</option>
+        <option value="P">土管</option>
+        <option value="o">コイン</option>
+        <option value="G">旗</option>
+      </select>
+    </label>
+    <button id="spritePenBtn" class="tool active">ペン</button>
+    <button id="spriteEraserBtn" class="tool">消しゴム（透明）</button>
+    <button id="spriteFillBtn" class="tool">塗りつぶし</button>
+    <label>色 <input id="spriteColor" type="color" value="#14a096"></label>
+  </div>
+  <div class="row" id="spritePalette"></div>
+  <canvas id="spriteCanvas" width="432" height="528"></canvas>
+  <div class="row">
+    <button id="spriteSaveBtn">この画像を保存</button>
+    <button id="spritePublishBtn">画像を全員に公開</button>
+    <button id="spriteResetBtn">元の画像に戻す</button>
+    <button id="spriteClearBtn">全部消す</button>
+    <label>画像を取り込む <input id="spriteFile" type="file" accept="image/*"></label>
+  </div>
+  <p id="spriteStatus" class="status"></p>
+
   <h2>全員に公開する（管理者）</h2>
   <p class="note">公開にはGitHubのアクセストークンが必要です。GitHubの Settings → Developer settings → Fine-grained tokens で、対象リポジトリを <code>robodrayuga-bit/maori</code> だけにし、権限は Contents の Read and write だけにしたトークンを作って、ここに貼ってください。トークンはこのブラウザにだけ保存され、リポジトリには入りません。チャットに貼らないでください。</p>
   <div class="row">

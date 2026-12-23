@@ -30,8 +30,36 @@
     const img = SPRITES[name];
     return img && img.complete && img.naturalWidth > 0;
   };
+  // ドット絵エディタで描いた画像に差し替える。
+  // 優先順位: このブラウザの下書き > 全員共通（sprites.json）> 元の画像
+  const applySprites = map => {
+    if (!map || typeof map !== "object") return;
+    Object.keys(map).forEach(name => {
+      if (SPRITES[name] && typeof map[name] === "string" &&
+          map[name].indexOf("data:image/") === 0) {
+        const img = new Image();
+        img.src = map[name];
+        SPRITES[name] = img;
+      }
+    });
+  };
+  let localSprites = {};
+  try {
+    localSprites = JSON.parse(localStorage.getItem("maori-custom-sprites-v1") || "{}");
+  } catch (e) { localSprites = {}; }
+  applySprites(localSprites);
+  if (window.fetch) {
+    fetch("sprites.json", { cache: "no-store" })
+      .then(r => (r.ok ? r.json() : Promise.reject(new Error("no sprites.json"))))
+      .then(shared => {
+        applySprites(shared);
+        applySprites(localSprites);
+      })
+      .catch(() => { /* 元の画像で続行 */ });
+  }
   const canvas = document.getElementById("game");
   const ctx = canvas.getContext("2d");
+  ctx.imageSmoothingEnabled = false;
   const keys = {};
   let blocks, coins, enemies, player, cameraX, levelWidth;
   let stageIndex = 0, coinCount = 0, score = 0;
